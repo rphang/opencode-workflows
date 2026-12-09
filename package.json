@@ -81,7 +81,7 @@
   "dependencies": {
     "acorn": "8.18.0",
     "ajv": "8.20.0",
-    "psychoscript": "0.3.0"
+    "psychoscript": "0.14.1"
   },
   "peerDependencies": {
     "@opencode/plugin": ">=2.4.0 <3"
