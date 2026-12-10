@@ -3,7 +3,7 @@
 This page covers every install method in detail. For the short version, see the
 [README](../README.md#install).
 
-Requirements: **opencode 2.4 or a later 2.x release** (tested on 2.4.3; use the 0.3.x releases on 2.3.x, the 0.2.x releases on 2.0.15). opencode installs npm
+Requirements: **opencode 2.4 or a later 2.x release** (tested on 2.4.3 and 2.5.1; use the 0.3.x releases on 2.3.x, the 0.2.x releases on 2.0.15). opencode installs npm
 plugins itself, so you don't need Node, Bun or npm for the npm install. `git` is needed only for
 `isolation: 'worktree'` agents.
 

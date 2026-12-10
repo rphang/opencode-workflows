@@ -66,8 +66,8 @@
   },
   "sideEffects": false,
   "devDependencies": {
-    "@opencode/cli": "2.4.3",
-    "@opencode/plugin": "2.4.3",
+    "@opencode/cli": "2.5.1",
+    "@opencode/plugin": "2.5.1",
     "@opentui/core": "0.9.9",
     "@opentui/solid": "0.9.9",
     "@types/bun": "^1.4.2",

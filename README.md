@@ -125,14 +125,14 @@ run (6 agents, under a minute) is in [`demo/DEMO-OUTPUT.md`](demo/DEMO-OUTPUT.md
 
 ## Requirements
 
-- **opencode 2.4 or a later 2.x release; tested on 2.4.3.** The plugin no longer depends on
+- **opencode 2.4 or a later 2.x release; tested on 2.4.3 and 2.5.1.** The plugin no longer depends on
   opencode's internal script runtime (it runs scripts on psychoscript, the interpreter opencode
   itself uses), so a new opencode release usually keeps working; a daily canary job tests each new
   release and reports what breaks. Features that need a newer API than the host has turn themselves
   off instead of failing. For opencode 2.3.x use the plugin's 0.3.x releases, for 2.0.15 the 0.2.x
   releases. opencode v1 is not supported, because the plugin uses the v2 plugin API. Check your
   version with `opencode --version`. One way to install a given version is the npm package:
-  `npm install -g @opencode/cli@2.4.3` (this needs Node.js and npm).
+  `npm install -g @opencode/cli@2.5.1` (this needs Node.js and npm).
   See [opencode's docs](https://opencode.ai/docs) for other install methods.
 - **Nothing else for the plugin.** opencode downloads and installs npm plugins itself, so the
   plugin needs no Node, Bun or npm of its own (your opencode install method might).
