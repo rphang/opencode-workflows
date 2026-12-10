@@ -8,6 +8,13 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- **`agent(prompt, {retries})`** (X32): an agent that dies on a terminal error runs again in a new
+  child session, up to 5 more times, with exponential backoff (`OPENCODE_WORKFLOW_RETRY_DELAY_MS`,
+  default 1000 ms, capped at 30 s). Stopped, steered and schema-failed agents are not retried, the
+  budget ceiling applies, usage adds up over attempts and the resume key is unchanged.
+
 ## [0.4.0] - 2026-12-01
 
 ### Changed

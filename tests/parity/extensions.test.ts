@@ -668,3 +668,40 @@ describe("X31 background jobs (opencode 2.3+)", () => {
     expect(p.resultOf(await p.notification(0))).toBe("The video is at out/demo.mp4.")
   })
 })
+
+describe("X32 agent retries", () => {
+  async function withRetryDelay<T>(ms: string, fn: () => Promise<T>): Promise<T> {
+    const prev = process.env.OPENCODE_WORKFLOW_RETRY_DELAY_MS
+    process.env.OPENCODE_WORKFLOW_RETRY_DELAY_MS = ms
+    try {
+      return await fn()
+    } finally {
+      if (prev === undefined) delete process.env.OPENCODE_WORKFLOW_RETRY_DELAY_MS
+      else process.env.OPENCODE_WORKFLOW_RETRY_DELAY_MS = prev
+    }
+  }
+
+  test("X32 through the workflow tool: a failed agent with retries resolves to its retried answer", async () => {
+    await withRetryDelay("0", async () => {
+      let n = 0
+      const runner = new FakeRunner().on("flaky", () => (n++ === 0 ? { status: "failed", error: "APIError: overloaded" } : { value: "second try" }))
+      const p = await h.setup({ runner })
+      await p.call({ script: script(`return [await agent("flaky", { retries: 1 }), await agent("flaky")]`) })
+      expect(p.resultOf(await p.notification(0))).toEqual(["second try", "second try"])
+      expect(runner.calls.length).toBe(3)
+    })
+  })
+
+  test("X32 real runner: a child that dies on an API error is retried in a new child session", async () => {
+    await withRetryDelay("0", async () => {
+      let n = 0
+      const p = await h.setup({
+        real: true,
+        fake: { respond: () => (n++ === 0 ? { outcome: "failed", error: { type: "APIError", message: "overloaded" } } : { text: "recovered" }) },
+      })
+      await p.call({ script: script(`return await agent("x", { retries: 2 })`) })
+      expect(p.resultOf(await p.notification(0))).toBe("recovered")
+      expect(p.fake.children().length).toBe(2)
+    })
+  })
+})

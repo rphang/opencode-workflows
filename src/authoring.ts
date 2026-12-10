@@ -114,6 +114,10 @@ workflow result).
     composes with \`schema\`. Primary agents (e.g. \`build\`, \`plan\`), unknown ids and agents the
     session's \`subagent\` permission denies make that \`agent()\` call fail (null). The child keeps the
     parent agent's deny/ask rules, so e.g. Plan mode's edit ban still applies.
+  - \`retries\`: 0 to 5. An agent that dies on a terminal API error runs again in a new session, up to
+    this many more times, with a growing pause between attempts; it resolves to the first success, else
+    null. Stopped agents and schema failures are not retried. Use 1 or 2 for agents whose loss would
+    hurt the result; leave it off for cheap fan-out.
 - \`pipeline(items, stage1, stage2, ...)\` → Promise<any[]> — each item flows through all stages
   independently, with NO barrier between stages. Each stage receives \`(prevResult, originalItem,
   index)\`. A stage that throws drops that item to \`null\` and skips its remaining stages. Results

@@ -100,6 +100,7 @@ Runs one subagent: an opencode child session titled `[wf:<runId>] <label>`.
 | `effort` | `'low'`, `'medium'`, `'high'`, `'xhigh'` or `'max'`. Mapped to a model variant when the model has one, otherwise ignored with a warning. |
 | `isolation` | `'worktree'` runs the agent in a fresh git worktree, removed afterwards if unchanged. Expensive: use it only when agents edit files in parallel. Needs git and a git repo. |
 | `agentType` | Run as a specific opencode subagent (agent id) instead of the parent's agent. Works with `schema`. An unknown id, a primary agent (such as `build` or `plan`) or one your `subagent` permission denies makes the call resolve to `null`. The parent agent's deny and ask rules still apply. |
+| `retries` | `0` to `5` (extension). Runs an agent that died on a terminal error again, in a new child session, up to this many more times, waiting `OPENCODE_WORKFLOW_RETRY_DELAY_MS` (default 1000) × 2^attempt between attempts (at most 30 s). It resolves to the first success, else `null`. Stopped agents, schema failures, steered agents and agents past the budget are never retried. Not part of the resume key. |
 
 Every agent prompt starts with a short framing block. It tells the agent that it runs
 non-interactively inside a workflow, that nobody will answer its questions, and that its final

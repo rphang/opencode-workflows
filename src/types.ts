@@ -15,6 +15,11 @@ export interface AgentOptions {
   effort?: Effort
   isolation?: "worktree"
   agentType?: string
+  /**
+   * Extra attempts after a terminal failure (X32), 1..MAX_AGENT_RETRIES; absent = 0. Not part of the
+   * agent key: adding or changing it never invalidates the resume cache.
+   */
+  retries?: number
 }
 
 export interface MetaPhase {
@@ -111,6 +116,8 @@ export interface AgentRecord {
   threw?: boolean
   /** A cached agent (P41): the run whose journal it was replayed from (X21). */
   cachedFrom?: string
+  /** The error of each failed attempt that `retries` ran again (X32), oldest first. */
+  failedAttempts?: string[]
 }
 
 /** One line of journal.jsonl. */
