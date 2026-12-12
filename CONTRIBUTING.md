@@ -86,7 +86,7 @@ DEGRADED and N/A items are also summarized in the README's Limitations section.
 ## Testing against a new opencode version
 
 The `@opencode/*` devDependencies (types, the CLI for the e2e suites, the TUI/GUI SDK) follow one
-opencode release (2.4.3); `engines.opencode` and the optional peer say which hosts are expected to
+opencode release (2.5.1); `engines.opencode` and the optional peer say which hosts are expected to
 work (`>=2.4.0 <3`). The plugin's runtime does not depend on opencode packages: scripts run on
 `psychoscript`, pinned exactly. Two things watch for new versions:
 

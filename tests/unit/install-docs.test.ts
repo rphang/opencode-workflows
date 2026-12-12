@@ -190,13 +190,25 @@ describe("GUI entry (desktop app companion, X28–X30)", () => {
 describe("README", () => {
   const readmePath = join(ROOT, "README.md")
 
+  const pins = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).devDependencies
+
+  test("the CLI and TUI build follow the pinned plugin SDK", () => {
+    const sdk = JSON.parse(readFileSync(join(ROOT, "node_modules/@opencode/plugin/package.json"), "utf8"))
+    expect(pins["@opencode/cli"]).toBe(pins["@opencode/plugin"])
+    // The canary installs a newer SDK without changing the project's pinned catalog.
+    if (sdk.version !== pins["@opencode/plugin"]) return
+    for (const name of ["@opentui/core", "@opentui/solid", "solid-js"]) {
+      expect(pins[name]).toBe(sdk.devDependencies[name])
+    }
+  })
+
   test("exists and documents the verified install methods and the opencode pin", () => {
     expect(existsSync(readmePath)).toBe(true)
     const readme = readFileSync(readmePath, "utf8")
     expect(readme).toContain("plugins/workflows.js")
     expect(readme).toContain('export { default } from "')
     expect(readme).toContain("file:///")
-    expect(readme).toContain("2.4.3")
+    expect(readme).toContain(`@opencode/cli@${pins["@opencode/cli"]}`)
     expect(readme).toContain("--standalone")
     for (const cmd of ["/deep-research", "/workflows", "/workflow-authoring", "workflow_control", "ultracode"]) {
       expect(readme).toContain(cmd)

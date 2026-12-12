@@ -68,8 +68,8 @@
   "devDependencies": {
     "@opencode/cli": "2.5.1",
     "@opencode/plugin": "2.5.1",
-    "@opentui/core": "0.9.9",
-    "@opentui/solid": "0.9.9",
+    "@opentui/core": "0.9.13",
+    "@opentui/solid": "0.9.13",
     "@types/bun": "^1.4.2",
     "@types/node": "^26.6.2",
     "bun": "^1.4.2",

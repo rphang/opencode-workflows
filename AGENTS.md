@@ -23,9 +23,9 @@ the repo).
   The `@opencode/*` devDependencies follow one opencode release (2.5.1); `engines.opencode` and the
   peer range (`>=2.4.0 <3`) say which hosts are expected to work (opencode does not enforce them; the
   daily canary workflow tests the latest release). The TUI build adds devDependencies only
-  (`@opentui/core`, `@opentui/solid` 0.9.9 and `solid-js` 1.9.17, opencode 2.4.3's catalog, with an
+  (`@opentui/core`, `@opentui/solid` 0.9.13 and `solid-js` 1.9.17, opencode 2.5.1's catalog, with an
   npm `overrides` for `solid-js` like opencode's own); the TUI provides them at runtime. The GUI
-  build adds devDependencies only (`vite` 7.3.7 and `vite-plugin-solid` 2.11.10, opencode 2.4.3's
+  build adds devDependencies only (`vite` 7.3.7 and `vite-plugin-solid` 2.11.10, opencode 2.5.1's
   catalog, for the `@opencode/plugin/gui/vite` preset); the desktop app provides `solid-js` and the SDK.
 - The engine (`src/engine.ts` and friends) is host-agnostic. Everything opencode-specific lives in
   `src/opencode/`. Engine tests use the fake runner in `tests/helpers/`.

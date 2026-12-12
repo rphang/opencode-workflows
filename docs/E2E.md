@@ -1,6 +1,6 @@
 # Live end-to-end tests
 
-`tests/e2e/` drives the **real** opencode CLI (the pinned `@opencode/cli` devDependency) against the plugin, with real model calls.
+`tests/e2e/` drives the **real** opencode CLI (the pinned `@opencode/cli` 2.5.1 devDependency) against the plugin, with real model calls.
 These tests are opt-in: they cost money (about $0.20 per full run) and take about 2 minutes.
 
 ```sh
@@ -14,7 +14,7 @@ offline `harness.test.ts` runs. The opt-in exists because a bare `bun test` at t
 otherwise pick these files up and spend money.
 
 Optional env: `OPENCODE_E2E_MODEL` sets the parent model (default `openai/gpt-5.4-mini`). With a free
-`opencode/*` model (for example `opencode/space-bunny-free` or `opencode/nemotron-3-ultra-free`;
+`opencode/*` model (for example `opencode/deepseek-v4.1-flash-free`;
 children default to a free model too) no provider key is used, but `OPENAI_API_KEY` must still be
 set to enable the suites (`OPENAI_API_KEY=unused`).
 `OPENCODE_E2E_BIN` sets the CLI binary.
