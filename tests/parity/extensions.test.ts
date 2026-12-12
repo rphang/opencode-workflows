@@ -692,6 +692,15 @@ describe("X32 agent retries", () => {
     })
   })
 
+  test("X32 an interrupted child stays interrupted even when retries are enabled", async () => {
+    await withRetryDelay("0", async () => {
+      const p = await h.setup({ real: true, fake: { respond: () => ({ outcome: "interrupted" }) } })
+      await p.call({ script: script(`return await agent("x", { retries: 2 })`) })
+      expect(p.resultOf(await p.notification(0))).toBeNull()
+      expect(p.fake.children()).toHaveLength(1)
+    })
+  })
+
   test("X32 real runner: a child that dies on an API error is retried in a new child session", async () => {
     await withRetryDelay("0", async () => {
       let n = 0

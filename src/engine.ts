@@ -39,7 +39,7 @@
 //    runner that rejected) again, up to n more times, as a fresh runner call, after a backoff of
 //    retryDelayMs * 2^attempt (capped at 30 s) while it keeps its concurrency slot. Never retried: a
 //    completed, stopped or schema_failed agent, a stopAgent()/run stop, an agent that received a
-//    steering message, or one whose cumulative usage reached the budget. Usage adds up over attempts;
+//    steering message, a retained worktree, a host veto or an exhausted run budget. Usage adds up;
 //    each retried error is kept in AgentRecord.failedAttempts. One index, one journal line.
 
 import { availableParallelism, cpus } from "node:os"
@@ -154,12 +154,8 @@ export interface StartRunOptions {
 
 /** Retry backoff base (X32): env OPENCODE_WORKFLOW_RETRY_DELAY_MS when it is an integer >= 0, else 1000 ms. */
 export function defaultRetryDelayMs(env: Record<string, string | undefined> = process.env): number {
-  const raw = env[RETRY_DELAY_ENV]
-  if (raw !== undefined && raw.trim() !== "") {
-    const n = Number.parseInt(raw, 10)
-    if (Number.isFinite(n) && n >= 0) return n
-  }
-  return DEFAULT_RETRY_DELAY_MS
+  const raw = env[RETRY_DELAY_ENV]?.trim()
+  return raw && /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : DEFAULT_RETRY_DELAY_MS
 }
 
 /**
@@ -315,7 +311,7 @@ export function normalizeAgentOptions(raw: unknown): AgentOptions {
   const agentType = str("agentType")
   if (agentType !== undefined) out.agentType = agentType
   const retries = raw.retries
-  if (retries !== undefined && retries !== null) {
+  if (retries !== undefined) {
     if (typeof retries !== "number" || !Number.isInteger(retries) || retries < 0 || retries > MAX_AGENT_RETRIES) {
       throw new TypeError(`agent() option retries must be an integer from 0 to ${MAX_AGENT_RETRIES}`)
     }
@@ -844,7 +840,7 @@ export class WorkflowRun {
         return null
       }
 
-      let outcome!: AgentOutcome
+      let outcome: AgentOutcome
       try {
         record.status = "running"
         record.startedAt = this.now()
@@ -871,20 +867,26 @@ export class WorkflowRun {
           // X32: usage adds up over attempts (a no-op for the first one).
           outcome = { ...outcome, usage: addUsage(a.prior, { ...ZERO_USAGE, ...outcome.usage }) }
           record.usage = { ...outcome.usage }
-          if (!this.shouldRetry(a, outcome, attempt)) break
-          record.failedAttempts = [...(record.failedAttempts ?? []), outcome.status === "failed" ? outcome.error : ""]
-          a.prior = { ...outcome.usage }
-          a.attemptUsage = { ...ZERO_USAGE }
+          if (outcome.status !== "failed" || outcome.retryable === false || attempt >= (record.opts.retries ?? 0)) break
+          // A fresh session would lose the steering context or the link to an earlier worktree.
+          if (a.mailbox.accepted() > 0 || record.worktree || controller.signal.aborted || this.finished || this.budgetExhausted()) break
           // The old window is sealed by the runner; the next attempt gets a fresh one.
           a.mailbox.seal()
           a.mailbox = new AgentMailbox({ onChange: () => this.onMailboxChange(a) })
           this.emitAgent(record)
           this.markDirty()
           this.io(() => this.opts.store.writeAgentRecord(this.runId, { ...record }))
-          if (!(await this.retryPause(attempt, controller.signal))) {
-            outcome = { status: "stopped", usage: { ...a.prior } }
+          if (!(await this.retryPause(attempt, controller.signal)) || controller.signal.aborted || this.finished) {
+            outcome = { status: "stopped", usage: outcome.usage }
             break
           }
+          // Another agent can spend the remaining tokens during backoff. Only count actual retries.
+          if (this.budgetExhausted()) break
+          record.failedAttempts = [...(record.failedAttempts ?? []), outcome.error]
+          a.prior = outcome.usage
+          a.attemptUsage = { ...ZERO_USAGE }
+          delete record.sessionID
+          delete record.model
         }
       } finally {
         this.sem.release()
@@ -896,15 +898,8 @@ export class WorkflowRun {
     }
   }
 
-  /** X32: whether a finished attempt runs again. */
-  private shouldRetry(a: LiveAgent, outcome: AgentOutcome, attempt: number): boolean {
-    if (outcome.status !== "failed" || attempt >= (a.record.opts.retries ?? 0)) return false
-    if (a.userStopped || a.controller.signal.aborted || this.controller.signal.aborted || this.finished) return false
-    // A steering message was meant for this session; a fresh attempt would silently drop it.
-    if (a.mailbox.accepted() > 0) return false
-    // record.usage already holds the cumulative usage, so budgetSpent() counts every attempt.
-    if (this.budgetTotal !== null && this.budgetSpent() >= this.budgetTotal) return false
-    return true
+  private budgetExhausted(): boolean {
+    return this.budgetTotal !== null && this.budgetSpent() >= this.budgetTotal
   }
 
   /** X32 backoff: resolves true after the delay, false if the agent is stopped first. */

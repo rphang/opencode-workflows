@@ -116,8 +116,8 @@ workflow result).
     parent agent's deny/ask rules, so e.g. Plan mode's edit ban still applies.
   - \`retries\`: 0 to 5. An agent that dies on a terminal API error runs again in a new session, up to
     this many more times, with a growing pause between attempts; it resolves to the first success, else
-    null. Stopped agents and schema failures are not retried. Use 1 or 2 for agents whose loss would
-    hurt the result; leave it off for cheap fan-out.
+    null. Only retry work that is safe to repeat. An earlier attempt may already have made changes.
+    Stops, timeouts, steering, retained worktrees, schema failures and exhausted budgets prevent retries.
 - \`pipeline(items, stage1, stage2, ...)\` → Promise<any[]> — each item flows through all stages
   independently, with NO barrier between stages. Each stage receives \`(prevResult, originalItem,
   index)\`. A stage that throws drops that item to \`null\` and skips its remaining stages. Results

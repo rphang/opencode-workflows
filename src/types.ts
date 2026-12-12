@@ -72,8 +72,8 @@ export interface AgentRequest {
 export type AgentOutcome =
   | { status: "completed"; value: Json; usage: TokenUsage; sessionID?: string }
   | { status: "stopped"; usage: TokenUsage; sessionID?: string }
-  /** Terminal error (API failure etc.): agent() resolves to null. */
-  | { status: "failed"; error: string; usage: TokenUsage; sessionID?: string }
+  /** Terminal error: agent() resolves to null. A host may veto retries, e.g. after an interruption. */
+  | { status: "failed"; error: string; usage: TokenUsage; sessionID?: string; retryable?: false }
   /** Structured output never validated: agent() THROWS this message. */
   | { status: "schema_failed"; error: string; usage: TokenUsage; sessionID?: string }
 

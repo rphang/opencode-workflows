@@ -499,7 +499,7 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
           await refreshUsage()
         }
         if (stopReason === "timeout") {
-          return { status: "failed", error: `agent timed out after ${timeoutMs}ms`, usage, sessionID }
+          return { status: "failed", retryable: false, error: `agent timed out after ${timeoutMs}ms`, usage, sessionID }
         }
         return { status: "stopped", usage, sessionID }
       }
@@ -565,7 +565,7 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         }
         if (info?.outcome === "interrupted") {
           if (stopReason) return stoppedOutcome()
-          return { status: "failed", error: "agent session was interrupted", usage, sessionID }
+          return { status: "failed", retryable: false, error: "agent session was interrupted", usage, sessionID }
         }
         return undefined
       }
@@ -588,7 +588,7 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
 
         // Child agent (P27, P61): validated before anything is created.
         const chosen = await childAgent(request.opts.agentType, parent)
-        if ("error" in chosen) return { status: "failed", error: chosen.error, usage }
+        if ("error" in chosen) return { status: "failed", retryable: false, error: chosen.error, usage }
         if (stopReason) return stoppedOutcome()
 
         // Worktree isolation (P28).

@@ -6,6 +6,7 @@ import {
   DEFAULT_MAX_AGENTS,
   LARGE_WORKFLOW_AGENT_THRESHOLD,
   defaultMaxConcurrent,
+  defaultRetryDelayMs,
   getActiveRun,
   isRunActive,
   startRun,
@@ -1091,11 +1092,18 @@ describe("X32 agent retries", () => {
   })
 
   test("X32 retries is validated and is not part of the resume key", async () => {
-    for (const bad of [-1, 6, 1.5, "2"]) {
+    for (const bad of [-1, 6, 1.5, "2", null]) {
       const { wf } = run(`try { await agent("x", { retries: ${JSON.stringify(bad)} }); return "no throw" } catch (e) { return e.message }`)
       expect(String((await wf.result()).result)).toMatch(/retries must be an integer from 0 to 5/)
     }
     expect(agentKey("p", { retries: 3 })).toBe(agentKey("p", {}))
+  })
+
+  test("X32 malformed retry delays fall back to the default", () => {
+    for (const raw of ["", "0s", "0.5", "-1", "invalid"]) {
+      expect(defaultRetryDelayMs({ OPENCODE_WORKFLOW_RETRY_DELAY_MS: raw })).toBe(1000)
+    }
+    expect(defaultRetryDelayMs({ OPENCODE_WORKFLOW_RETRY_DELAY_MS: " 0 " })).toBe(0)
   })
 
   test("X32 the backoff doubles per attempt", async () => {
@@ -1104,5 +1112,52 @@ describe("X32 agent retries", () => {
     const { wf } = run(`return await agent("flaky job", { retries: 2 })`, { runner, retryDelayMs: 40 })
     expect((await wf.result()).result).toBe("ok after 3")
     expect(Date.now() - t0).toBeGreaterThanOrEqual(110) // 40 + 80
+  })
+
+  test("X32 a sibling can exhaust the budget during backoff", async () => {
+    let beginBackoff!: () => void
+    const backoff = new Promise<void>((resolve) => { beginBackoff = resolve })
+    const runner = new FakeRunner()
+      .on("flaky", { status: "failed" })
+      .on("sibling", async () => {
+        await backoff
+        return { value: "ok" }
+      })
+    const { wf } = run('return await Promise.all([agent("flaky", { retries: 1 }), agent("sibling")])', {
+      runner,
+      retryDelayMs: 100,
+      budgetTotal: 20,
+      maxConcurrent: 2,
+      onEvent(event) {
+        if (event.type === "agent" && event.record.prompt === "flaky" && event.record.usage.output === 10 && event.record.status === "running") beginBackoff()
+      },
+    })
+    await wf.result()
+    expect(runner.prompts).toEqual(["flaky", "sibling"])
+    expect(wf.agents()[0]?.failedAttempts).toBeUndefined()
+    expect(wf.agents().map((a) => a.usage.output)).toEqual([10, 10])
+  })
+
+  test("X32 a retry must not lose the path of a retained worktree", async () => {
+    let n = 0
+    const runner = new FakeRunner().on("job", (req) => {
+      n++
+      req.onUpdate?.({ worktree: "tree-" + n })
+      return { status: n === 1 ? "failed" : "completed", sessionID: "child-" + n }
+    })
+    const { wf } = run('return await agent("job", { isolation: "worktree", retries: 1 })', { runner, retryDelayMs: 0 })
+    await wf.result()
+    expect(runner.calls).toHaveLength(1)
+    expect(await store.readAgentRecord(wf.runId, 0)).toMatchObject({ status: "failed", worktree: "tree-1", sessionID: "child-1" })
+  })
+
+  test("X32 a steered agent never silently restarts", async () => {
+    const runner = new FakeRunner().on("task", { hold: true, status: "failed" })
+    const { wf } = run('return await agent("task", { retries: 1 })', { runner, retryDelayMs: 0 })
+    await runner.waitForHeld(1)
+    await wf.message({ kind: "index", index: 0 }, { from: "user", via: "command", text: "stop editing" })
+    runner.release()
+    expect((await wf.result()).result).toBeNull()
+    expect(runner.calls).toHaveLength(1)
   })
 })

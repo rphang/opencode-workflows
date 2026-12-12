@@ -399,6 +399,7 @@ describe("createOpencodeRunner", () => {
   test("P61 parentAgent option wins over the stored agent; primary agentType fails before any session", async () => {
     const { fake, runner } = setup({ parent: { agent: "build" } }, { parentAgent: "plan" })
     const out = await runner.run(req("x", { agentType: "build" }).request)
+    expect(out).toMatchObject({ retryable: false })
     expect(out.status).toBe("failed")
     expect((out as { error?: string }).error).toMatch(/primary agent/)
     expect(fake.calls.create.length).toBe(0)
@@ -657,6 +658,7 @@ describe("createOpencodeRunner", () => {
     const { fake, runner } = setup({ respond: () => ({ hang: true }) })
     const out = await runner.run(req("x").request)
     expect(out.status).toBe("failed")
+    expect(out).toMatchObject({ retryable: false })
     if (out.status === "failed") expect(out.error).toMatch(/timed out after 30ms/)
     expect(fake.calls.interrupt).toHaveLength(1)
   })

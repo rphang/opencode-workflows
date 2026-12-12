@@ -10,15 +10,16 @@ may contain breaking changes.
 
 ### Added
 
-- **`agent(prompt, {retries})`** (X32): an agent that dies on a terminal error runs again in a new
-  child session, up to 5 more times, with exponential backoff (`OPENCODE_WORKFLOW_RETRY_DELAY_MS`,
-  default 1000 ms, capped at 30 s). Stopped, steered and schema-failed agents are not retried, the
-  budget ceiling applies, usage adds up over attempts and the resume key is unchanged.
-
+- Use `agent(prompt, { retries: 2 })` to retry failed work in fresh sessions. Retries are off by
+  default. You can request up to five extra attempts. The delay starts at one second and doubles
+  up to 30 seconds. Set `OPENCODE_WORKFLOW_RETRY_DELAY_MS` to change the initial delay.
+- Only retry work that is safe to repeat. The engine counts usage across attempts and rechecks the
+  budget after each wait. It stops retrying after an interruption, timeout, rejected agent selection,
+  schema failure or steering message, or when an attempt leaves a worktree behind.
 
 ### Changed
 
-- Updated the build and test environment to opencode 2.5.1. The supported host range remains `>=2.4.0 <3`.
+- Updated the build and test environment to opencode 2.5.1 and OpenTUI 0.9.13. The supported host range remains `>=2.4.0 <3`.
 
 ## [0.4.0] - 2026-12-01
 
