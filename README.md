@@ -117,8 +117,8 @@ run (6 agents, under a minute) is in [`demo/DEMO-OUTPUT.md`](demo/DEMO-OUTPUT.md
 - **Safe by default.** Workflows start only when you opt in. Scripts run in a sandbox with no
   filesystem, network or shell. Agents inherit your permission rules and never get more.
 - **Tested for parity.** 60 behaviors are each tracked against Claude Code in
-  [`docs/PARITY.md`](docs/PARITY.md), and each has at least one test. The 31 extensions beyond
-  Claude Code (`X01`–`X31`: steering, the live progress tree, per-agent models, the per-agent
+  [`docs/PARITY.md`](docs/PARITY.md), and each has at least one test. The 32 extensions beyond
+  Claude Code (`X01`–`X32`: per-agent retries, steering, the live progress tree, per-agent models, the per-agent
   failure summary and outputs, idle-boundary steering and schema nudges, the freeform
   `workflow_script` tool, the TUI agent dialog and sidebar, waiting for background subagents, and the desktop app
   companion) are specified and tested there the same way.
@@ -563,6 +563,7 @@ Set them in the environment of the opencode server. They work with every install
 | `OPENCODE_WORKFLOW_MAX_CONCURRENT_AGENTS` | `min(16, CPUs - 2)`, at least 1 | Concurrent agents per run, 1 to 256. Extra calls queue. |
 | `OPENCODE_WORKFLOW_SIZE_GUIDELINE` | `medium` | Same as the `sizeGuideline` option. The env var wins. |
 | `OPENCODE_WORKFLOW_AGENT_TIMEOUT_MS` | unset (no timeout) | Per-agent timeout. An agent that exceeds it fails, and `agent()` returns `null`. |
+| `OPENCODE_WORKFLOW_RETRY_DELAY_MS` | `1000` | Base backoff in milliseconds before retrying a failed agent (`agent(prompt, {retries})`, X32); doubles per attempt up to 30 s. `0` retries at once. |
 | `MAX_STRUCTURED_OUTPUT_RETRIES` (or `OPENCODE_WORKFLOW_MAX_STRUCTURED_OUTPUT_RETRIES`) | `5` | Attempts a schema agent gets before `agent()` throws. |
 | `OPENCODE_WORKFLOW_FREEFORM` | unset (on) | `0`, `false`, `no` or `off` registers no `workflow_script` tool, like the `freeformTool: false` option. |
 | `OPENCODE_WORKFLOW_RPC_CONTROL` | unset (on) | `0`, `false`, `no` or `off` makes the live tree's RPC read-only, like the `rpcControl: false` option. |
@@ -582,7 +583,7 @@ that check it:
 | ADAPTED | 1 | Same purpose, reached another way |
 | N/A | 1 | Cannot be done as an opencode plugin |
 
-The same file specifies the 31 extensions (status `EXT`, `X01`–`X31`): steering (including the
+The same file specifies the 32 extensions (status `EXT`, `X01`–`X32`): per-agent retries, steering (including the
 opencode 2.3 idle-boundary flush and schema nudges), the live progress tree and its RPC, the
 per-agent model display, the per-agent failure summary and outputs, the freeform `workflow_script`
 tool, the TUI agent dialog and sidebar, waiting for background subagents, and the desktop app

@@ -8,11 +8,17 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- **`agent(prompt, {retries})`** (X32): an agent that dies on a terminal error runs again in a new
+  child session, up to 5 more times, with exponential backoff (`OPENCODE_WORKFLOW_RETRY_DELAY_MS`,
+  default 1000 ms, capped at 30 s). Stopped, steered and schema-failed agents are not retried, the
+  budget ceiling applies, usage adds up over attempts and the resume key is unchanged.
+
+
 ### Changed
 
-- Built and tested against opencode 2.5.1 (`@opencode/cli` and `@opencode/plugin` 2.5.1). The plugin
-  API calls the plugin makes are unchanged from 2.4.3; 2.5 only adds `experimental.push`,
-  `session.form`, an optional `response` on session HTTP hooks and the TUI inline math renderer.
+- Updated the build and test environment to opencode 2.5.1. The supported host range remains `>=2.4.0 <3`.
 
 ## [0.4.0] - 2026-12-01
 

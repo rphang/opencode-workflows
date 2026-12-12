@@ -1001,3 +1001,108 @@ describe("steering: WorkflowRun.message", () => {
     expect(wf2.agents().map((a) => a.status)).toEqual(["cached", "completed", "completed"])
   })
 })
+
+describe("X32 agent retries", () => {
+  function flaky(failures: number, error = "APIError: overloaded") {
+    let n = 0
+    return new FakeRunner().on("flaky", () => (n++ < failures ? { status: "failed", error } : { value: "ok after " + n }))
+  }
+
+  test("X32 a failed agent runs again up to `retries` times and resolves to the first success", async () => {
+    const runner = flaky(2)
+    const { wf } = run(`return await agent("flaky job", { retries: 3 })`, { runner, retryDelayMs: 0 })
+    const s = await wf.result()
+    expect(s.result).toBe("ok after 3")
+    expect(runner.calls.length).toBe(3)
+    const [a] = wf.agents()
+    expect(a!.status).toBe("completed")
+    expect(a!.failedAttempts).toEqual(["APIError: overloaded", "APIError: overloaded"])
+    expect(a!.usage.output).toBe(30) // usage adds up over the three attempts
+    expect(s.agentCount).toBe(1)
+    const j = await journal(wf.runId)
+    expect(j.filter((e) => e.type === "result").length).toBe(1)
+  })
+
+  test("X32 when every attempt fails agent() still resolves to null", async () => {
+    const runner = flaky(10)
+    const { wf } = run(`return await agent("flaky job", { retries: 2 })`, { runner, retryDelayMs: 0 })
+    const s = await wf.result()
+    expect(s.result).toBe(null)
+    expect(runner.calls.length).toBe(3)
+    expect(wf.agents()[0]!.status).toBe("failed")
+    expect(wf.agents()[0]!.failedAttempts?.length).toBe(2)
+  })
+
+  test("X32 a runner that rejects counts as failed and is retried", async () => {
+    let n = 0
+    const runner = new FakeRunner().on("boom", () => (n++ === 0 ? { throws: "socket hang up" } : { value: "fine" }))
+    const { wf } = run(`return await agent("boom", { retries: 1 })`, { runner, retryDelayMs: 0 })
+    expect((await wf.result()).result).toBe("fine")
+    expect(wf.agents()[0]!.failedAttempts).toEqual(["socket hang up"])
+  })
+
+  test("X32 without retries a failed agent runs once (default unchanged)", async () => {
+    const runner = flaky(1)
+    const { wf } = run(`return await agent("flaky job")`, { runner, retryDelayMs: 0 })
+    expect((await wf.result()).result).toBe(null)
+    expect(runner.calls.length).toBe(1)
+    expect(wf.agents()[0]!.failedAttempts).toBeUndefined()
+  })
+
+  test("X32 stopped and schema_failed outcomes are never retried", async () => {
+    const runner = new FakeRunner()
+      .on("halt", { status: "stopped" })
+      .on("bad", { status: "schema_failed", error: "invalid output" })
+    const { wf } = run(
+      `const a = await agent("halt", { retries: 3 }); let b; try { await agent("bad", { retries: 3 }) } catch (e) { b = e.message } return [a, b]`,
+      { runner, retryDelayMs: 0 },
+    )
+    expect((await wf.result()).result).toEqual([null, "invalid output"])
+    expect(runner.calls.length).toBe(2)
+  })
+
+  test("X32 stopAgent() during the backoff ends the retries (failed, null)", async () => {
+    const runner = flaky(10)
+    const { wf } = run(`return await agent("flaky job", { retries: 5 })`, { runner, retryDelayMs: 10_000 })
+    await runner.waitForCalls(1)
+    await sleep(20)
+    expect(wf.stopAgent(0)).toBe(true)
+    const s = await wf.result()
+    expect(s.result).toBe(null)
+    expect(runner.calls.length).toBe(1)
+    expect(wf.agents()[0]!.status).toBe("failed")
+  })
+
+  test("X32 a run stop during the backoff stops the agent (resume runs it again)", async () => {
+    const runner = flaky(10)
+    const { wf } = run(`return await agent("flaky job", { retries: 5 })`, { runner, retryDelayMs: 10_000 })
+    await runner.waitForCalls(1)
+    await sleep(20)
+    wf.stop()
+    expect((await wf.result()).status).toBe("stopped")
+    expect(wf.agents()[0]!.status).toBe("stopped")
+  })
+
+  test("X32 the budget ceiling stops further attempts", async () => {
+    const runner = flaky(10)
+    const { wf } = run(`return await agent("flaky job", { retries: 5 })`, { runner, retryDelayMs: 0, budgetTotal: 15 })
+    expect((await wf.result()).result).toBe(null)
+    expect(runner.calls.length).toBe(2) // 10 tokens, retry, 20 >= 15: stop
+  })
+
+  test("X32 retries is validated and is not part of the resume key", async () => {
+    for (const bad of [-1, 6, 1.5, "2"]) {
+      const { wf } = run(`try { await agent("x", { retries: ${JSON.stringify(bad)} }); return "no throw" } catch (e) { return e.message }`)
+      expect(String((await wf.result()).result)).toMatch(/retries must be an integer from 0 to 5/)
+    }
+    expect(agentKey("p", { retries: 3 })).toBe(agentKey("p", {}))
+  })
+
+  test("X32 the backoff doubles per attempt", async () => {
+    const runner = flaky(2)
+    const t0 = Date.now()
+    const { wf } = run(`return await agent("flaky job", { retries: 2 })`, { runner, retryDelayMs: 40 })
+    expect((await wf.result()).result).toBe("ok after 3")
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(110) // 40 + 80
+  })
+})

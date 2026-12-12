@@ -35,6 +35,12 @@
 //    {type:"message"} line. A steered agent's result line gets steered:true, so resume never
 //    serves it from cache (and, by P41, runs every later agent live too). Messages are not replayed
 //    and never change an agent's key.
+//  - Retries (X32, an extension): agent(prompt, {retries: n}) runs a FAILED agent (terminal error or a
+//    runner that rejected) again, up to n more times, as a fresh runner call, after a backoff of
+//    retryDelayMs * 2^attempt (capped at 30 s) while it keeps its concurrency slot. Never retried: a
+//    completed, stopped or schema_failed agent, a stopAgent()/run stop, an agent that received a
+//    steering message, or one whose cumulative usage reached the budget. Usage adds up over attempts;
+//    each retried error is kept in AgentRecord.failedAttempts. One index, one journal line.
 
 import { availableParallelism, cpus } from "node:os"
 import { join } from "node:path"
@@ -71,6 +77,11 @@ const DEFAULT_SUMMARY_THROTTLE_MS = 500
 const DEFAULT_FINISH_GRACE_MS = 2000
 const FINAL_SUMMARY_WRITE_ATTEMPTS = 3
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"]
+/** Ceiling of the agent() `retries` option (X32). */
+export const MAX_AGENT_RETRIES = 5
+export const RETRY_DELAY_ENV = "OPENCODE_WORKFLOW_RETRY_DELAY_MS"
+const DEFAULT_RETRY_DELAY_MS = 1000
+const MAX_RETRY_DELAY_MS = 30_000
 
 /** A reference passed to workflow(): a saved workflow name, or `{scriptPath}`. */
 export type WorkflowRef = string | { scriptPath: string }
@@ -137,6 +148,18 @@ export interface StartRunOptions {
    * agent that ignores its abort cannot hold back the task notification. Default 2000 ms.
    */
   finishGraceMs?: number
+  /** Base backoff before a retry (X32); doubles per attempt, capped at 30 s. Default defaultRetryDelayMs(). */
+  retryDelayMs?: number
+}
+
+/** Retry backoff base (X32): env OPENCODE_WORKFLOW_RETRY_DELAY_MS when it is an integer >= 0, else 1000 ms. */
+export function defaultRetryDelayMs(env: Record<string, string | undefined> = process.env): number {
+  const raw = env[RETRY_DELAY_ENV]
+  if (raw !== undefined && raw.trim() !== "") {
+    const n = Number.parseInt(raw, 10)
+    if (Number.isFinite(n) && n >= 0) return n
+  }
+  return DEFAULT_RETRY_DELAY_MS
 }
 
 /**
@@ -234,6 +257,10 @@ interface LiveAgent {
   mailbox: AgentMailbox
   /** Last message sequence number for this agent (message ids are wm_<index>_<n>). */
   msgSeq: number
+  /** Usage of the attempts already retried (X32); record.usage = prior + attemptUsage. */
+  prior: TokenUsage
+  /** Usage the runner reported for the current attempt. */
+  attemptUsage: TokenUsage
 }
 
 /** A steering message as given by the host (the engine assigns its id and time). */
@@ -287,6 +314,13 @@ export function normalizeAgentOptions(raw: unknown): AgentOptions {
   }
   const agentType = str("agentType")
   if (agentType !== undefined) out.agentType = agentType
+  const retries = raw.retries
+  if (retries !== undefined && retries !== null) {
+    if (typeof retries !== "number" || !Number.isInteger(retries) || retries < 0 || retries > MAX_AGENT_RETRIES) {
+      throw new TypeError(`agent() option retries must be an integer from 0 to ${MAX_AGENT_RETRIES}`)
+    }
+    if (retries > 0) out.retries = retries
+  }
   return out
 }
 
@@ -310,6 +344,7 @@ export class WorkflowRun {
   private readonly maxAgents: number
   private readonly budgetTotal: number | null
   private readonly throttleMs: number
+  private readonly retryDelayMs: number
 
   private _status: RunStatus = "running"
   private stopRequested = false
@@ -351,6 +386,7 @@ export class WorkflowRun {
     this.maxAgents = opts.maxAgents ?? DEFAULT_MAX_AGENTS
     this.budgetTotal = typeof opts.budgetTotal === "number" && Number.isFinite(opts.budgetTotal) ? opts.budgetTotal : null
     this.throttleMs = opts.summaryThrottleMs ?? DEFAULT_SUMMARY_THROTTLE_MS
+    this.retryDelayMs = Math.max(0, opts.retryDelayMs ?? defaultRetryDelayMs())
     this.warnings = [...(opts.warnings ?? [])]
     for (const p of opts.meta.phases ?? []) {
       this.addPhase(p.title)
@@ -751,7 +787,15 @@ export class WorkflowRun {
     const record: AgentRecord = { index, key, label, phase, prompt, opts, status: "queued", usage: { ...ZERO_USAGE } }
     if (ctx.name) record.workflow = ctx.name
     this.records[index] = record
-    const liveAgent: LiveAgent = { record, controller: new AbortController(), userStopped: false, mailbox: undefined!, msgSeq: 0 }
+    const liveAgent: LiveAgent = {
+      record,
+      controller: new AbortController(),
+      userStopped: false,
+      mailbox: undefined!,
+      msgSeq: 0,
+      prior: { ...ZERO_USAGE },
+      attemptUsage: { ...ZERO_USAGE },
+    }
     liveAgent.mailbox = new AgentMailbox({ onChange: () => this.onMailboxChange(liveAgent) })
     this.live.set(index, liveAgent)
     this.afterSchedule()
@@ -800,28 +844,47 @@ export class WorkflowRun {
         return null
       }
 
-      let outcome: AgentOutcome
+      let outcome!: AgentOutcome
       try {
         record.status = "running"
         record.startedAt = this.now()
         this.emitAgent(record)
         this.markDirty()
         this.io(() => this.opts.store.writeAgentRecord(this.runId, { ...record }))
-        try {
-          outcome = await this.opts.runner.run({
-            runId: this.runId,
-            index: record.index,
-            prompt: record.prompt,
-            opts: record.opts,
-            phase: record.phase,
-            signal: controller.signal,
-            onUpdate: (u) => this.onAgentUpdate(record, u),
-            mailbox: a.mailbox,
-          })
-        } catch (e) {
-          outcome = controller.signal.aborted
-            ? { status: "stopped", usage: { ...record.usage } }
-            : { status: "failed", error: errorMessage(e), usage: { ...record.usage } }
+        for (let attempt = 0; ; attempt++) {
+          try {
+            outcome = await this.opts.runner.run({
+              runId: this.runId,
+              index: record.index,
+              prompt: record.prompt,
+              opts: record.opts,
+              phase: record.phase,
+              signal: controller.signal,
+              onUpdate: (u) => this.onAgentUpdate(a, u),
+              mailbox: a.mailbox,
+            })
+          } catch (e) {
+            outcome = controller.signal.aborted
+              ? { status: "stopped", usage: { ...a.attemptUsage } }
+              : { status: "failed", error: errorMessage(e), usage: { ...a.attemptUsage } }
+          }
+          // X32: usage adds up over attempts (a no-op for the first one).
+          outcome = { ...outcome, usage: addUsage(a.prior, { ...ZERO_USAGE, ...outcome.usage }) }
+          record.usage = { ...outcome.usage }
+          if (!this.shouldRetry(a, outcome, attempt)) break
+          record.failedAttempts = [...(record.failedAttempts ?? []), outcome.status === "failed" ? outcome.error : ""]
+          a.prior = { ...outcome.usage }
+          a.attemptUsage = { ...ZERO_USAGE }
+          // The old window is sealed by the runner; the next attempt gets a fresh one.
+          a.mailbox.seal()
+          a.mailbox = new AgentMailbox({ onChange: () => this.onMailboxChange(a) })
+          this.emitAgent(record)
+          this.markDirty()
+          this.io(() => this.opts.store.writeAgentRecord(this.runId, { ...record }))
+          if (!(await this.retryPause(attempt, controller.signal))) {
+            outcome = { status: "stopped", usage: { ...a.prior } }
+            break
+          }
         }
       } finally {
         this.sem.release()
@@ -833,7 +896,37 @@ export class WorkflowRun {
     }
   }
 
-  private onAgentUpdate(record: AgentRecord, u: Partial<AgentRecord>) {
+  /** X32: whether a finished attempt runs again. */
+  private shouldRetry(a: LiveAgent, outcome: AgentOutcome, attempt: number): boolean {
+    if (outcome.status !== "failed" || attempt >= (a.record.opts.retries ?? 0)) return false
+    if (a.userStopped || a.controller.signal.aborted || this.controller.signal.aborted || this.finished) return false
+    // A steering message was meant for this session; a fresh attempt would silently drop it.
+    if (a.mailbox.accepted() > 0) return false
+    // record.usage already holds the cumulative usage, so budgetSpent() counts every attempt.
+    if (this.budgetTotal !== null && this.budgetSpent() >= this.budgetTotal) return false
+    return true
+  }
+
+  /** X32 backoff: resolves true after the delay, false if the agent is stopped first. */
+  private retryPause(attempt: number, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false)
+    const ms = Math.min(MAX_RETRY_DELAY_MS, this.retryDelayMs * 2 ** attempt)
+    if (ms <= 0) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer)
+        resolve(false)
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort)
+        resolve(true)
+      }, ms)
+      signal.addEventListener("abort", onAbort, { once: true })
+    })
+  }
+
+  private onAgentUpdate(a: LiveAgent, u: Partial<AgentRecord>) {
+    const { record } = a
     if (record.status !== "running") return
     // A new child session id is persisted right away: after a crash the agent record on disk is the
     // only link from the transcript to that (suspended) session.
@@ -843,7 +936,10 @@ export class WorkflowRun {
     const newModel = typeof u.model === "string" && u.model !== "" && u.model !== record.model
     if (newModel) record.model = u.model
     if (newSession || newModel) this.io(() => this.opts.store.writeAgentRecord(this.runId, { ...record }))
-    if (u.usage) record.usage = { ...ZERO_USAGE, ...u.usage }
+    if (u.usage) {
+      a.attemptUsage = { ...ZERO_USAGE, ...u.usage }
+      record.usage = addUsage(a.prior, a.attemptUsage)
+    }
     // Runner notes (P26 effort ignored) and a kept worktree (P28) belong on the record/status view.
     if (Array.isArray(u.warnings)) record.warnings = u.warnings.map(String)
     if (typeof u.worktree === "string") record.worktree = u.worktree
