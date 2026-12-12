@@ -8,6 +8,12 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Built and tested against opencode 2.5.1 (`@opencode/cli` and `@opencode/plugin` 2.5.1). The plugin
+  API calls the plugin makes are unchanged from 2.4.3; 2.5 only adds `experimental.push`,
+  `session.form`, an optional `response` on session HTTP hooks and the TUI inline math renderer.
+
 ## [0.4.0] - 2026-12-01
 
 ### Changed

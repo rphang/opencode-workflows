@@ -20,7 +20,7 @@ the repo).
   only** from it: the host provides it at runtime). The plugin no longer depends on `effect` or
   `@opencode/codemode`: opencode forces its own `effect` on every plugin module, so an interpreter
   built on effect broke whenever the two versions drifted; psychoscript's root entry imports no effect.
-  The `@opencode/*` devDependencies follow one opencode release (2.4.3); `engines.opencode` and the
+  The `@opencode/*` devDependencies follow one opencode release (2.5.1); `engines.opencode` and the
   peer range (`>=2.4.0 <3`) say which hosts are expected to work (opencode does not enforce them; the
   daily canary workflow tests the latest release). The TUI build adds devDependencies only
   (`@opentui/core`, `@opentui/solid` 0.9.9 and `solid-js` 1.9.17, opencode 2.4.3's catalog, with an
