@@ -82,7 +82,7 @@ Install methods, env vars and the user-facing summary of DEGRADED/N/A items: `RE
 | P52 | Save a run's script as a command: project `.opencode/workflows/` or personal `~/.config/opencode/workflows/`; refuse to write through symlinks | FULL | `management.test.ts` "P52 …" ×6 |
 | P53 | Saved workflows (project + personal; project wins on name clash; closest dir wins) run as `/<name>`, including scripts Claude Code saved in `.claude/workflows/` (read-only; `.opencode` wins a name clash; note 13); the rest of the line is handed to the model, which passes `args` as structured JSON when the workflow's description/`whenToUse` expects it (as Claude does), else as the string | FULL (the shaping is the model's, as in Claude Code; the prompt gives the raw line, `whenToUse` and the string fallback) | `doc-examples.test.ts` "P53 …" ×1<br>`management.test.ts` "P53 …" ×6 |
 | P54 | Bundled `/deep-research` workflow | FULL (plugin-specific hardening: a skeptic whose web tools fail returns `couldNotCheck` and abstains instead of refuting; researchers without web access reply `NO_WEB_ACCESS` and the run stops early with a setup hint when at least half do) | `doc-examples.test.ts` "P54 …" ×4<br>`management.test.ts` "P54 …" ×3 |
-| P55 | Large-workflow warning when > 25 agents scheduled (or the chosen size guideline's count, P70) | FULL (logged + in status; note 6) | `management.test.ts` "P55 …" ×2 |
+| P55 | Large-workflow warning when > 25 agents scheduled (or the chosen size guideline's count, P70) or the projected token total passes 1.5M | FULL (logged + in status; once per run; the projection is this plugin's, note 6) | `management.test.ts` "P55 …" ×3<br>unit `engine.test.ts` "P55 …" ×4 |
 | P56 | Approval prompt showing phases before the run | DEGRADED (plugins cannot ask; rely on opencode permission rules for the `workflow` tool) | `management.test.ts` "P56 …" ×3 |
 | P57 | Disable switch: env `OPENCODE_DISABLE_WORKFLOWS=1` (or plugin option `disabled:true`) removes the tool and commands | FULL (the option needs a config install, `"plugins": [{"package": "file:///<repo>", "options": {"disabled": true}}]`, verified live; loader files in a `plugins/` dir always get empty options, so there only the env var works; README) | `management.test.ts` "P57 …" ×3 |
 | P58 | Workflow-authoring reference available to the model (tool description + `/workflow-authoring` command/skill), including that `meta.phases` only labels groups and `phase()` (or `agent({phase})`) assigns agents to them | FULL | `management.test.ts` "P58 …" ×5 |
@@ -233,11 +233,15 @@ Review fixes (unit tests in `tests/unit/journal.test.ts` and `tests/unit/engine.
    worktree needs the plugin to load in that worktree too (a global install or a committed
    `.opencode/`). Otherwise `workflow_submit` is missing there, and the run falls back to
    extracting JSON from the reply.
-6. **P55**: only the agent-count trigger is implemented: more than 25 agents, or the agent count of
-   a size guideline the user chose (P70). Claude Code also warns when the projected token total
-   passes 1.5M; that trigger is not implemented. The warning is advisory and does not limit the
-   run, which the tests check. Claude Code hides the warning when ultracode is on; this plugin has
-   no ultracode switch.
+6. **P55**: two triggers share one warning, emitted at most once per run. Agent count: more than 25
+   agents scheduled, or the agent count of a size guideline the user chose (P70). Tokens: the
+   projected total passes 1.5M. Claude Code does not document how it projects, so here: once 3 agents
+   have finished with some usage, each unfinished agent counts as the mean of the finished ones (or
+   its own usage so far, if higher); before that, only the tokens already spent count. Tokens are all
+   kinds (input, output, reasoning, cache read and write), as in the `/workflows` totals; cached
+   agents of a resumed run cost nothing and are left out. It is checked when an agent is scheduled,
+   reports usage or finishes. The warning is advisory and does not limit the run, which the tests
+   check. Claude Code hides the warning when ultracode is on; this plugin has no ultracode switch.
 7. **P34**: Claude Code's budget is one pool per turn, taken from the user's turn token target and
    shared by the main loop and every workflow. opencode has no turn token target, and a plugin
    cannot observe the parent session's spend as it happens, so here: `total` is the non-CC

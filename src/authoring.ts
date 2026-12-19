@@ -152,7 +152,7 @@ outside the project) is denied, so put everything they need in the prompt.
   (1..256) overrides. Excess calls queue — passing 100 items to \`pipeline()\` is fine.
 - At most 4096 items per \`parallel()\`/\`pipeline()\` call; a longer list is an explicit error. Split it.
 - 1000 agents total per run; the 1001st \`agent()\` throws (a runaway-loop backstop).
-- A run scheduling more than 25 agents gets a large-workflow warning (advisory only).
+- A run scheduling more than 25 agents, or projected past 1.5M tokens, gets a large-workflow warning (advisory only).
 - No per-agent timeout by default (as in Claude Code). \`OPENCODE_WORKFLOW_AGENT_TIMEOUT_MS\` sets one; an
   agent that exceeds it fails and its \`agent()\` returns \`null\`.
 

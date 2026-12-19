@@ -156,7 +156,7 @@ path or a syntax error in the child.
 | Concurrent agents per run | `min(16, CPUs - 2)`, at least 1. `OPENCODE_WORKFLOW_MAX_CONCURRENT_AGENTS` (1 to 256) overrides it. Extra calls queue. |
 | Agents per run | 1000. The 1001st `agent()` throws. |
 | Items per `parallel()`/`pipeline()` call | 4096. A longer list is an explicit error, so split it. |
-| Large-workflow warning | More than 25 agents, or the `sizeGuideline` count if you set one. Advisory only. |
+| Large-workflow warning | More than 25 agents (or the `sizeGuideline` count if you set one), or a projected token total over 1.5M. Advisory only. |
 | Per-agent timeout | None by default. Set one with `OPENCODE_WORKFLOW_AGENT_TIMEOUT_MS`. |
 
 ## Language rules

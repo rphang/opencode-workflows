@@ -417,6 +417,19 @@ describe("P55 large-workflow warning", () => {
     expect(await p.control({ action: "status", runId: out.runId })).toMatch(/Large workflow/)
   })
 
+  test("P55 the warning also fires once projected tokens exceed 1.5M with 25 agents or fewer; it stays advisory", async () => {
+    const runner = new FakeRunner({ usage: { input: 300_000, output: 0 } })
+    const p = await h.setup({ runner })
+    const out = await p.call({ script: script(`return (await parallel(Array.from({ length: 6 }, (_, i) => () => agent("a" + i)))).length`) })
+    const n = await p.notification(0)
+    expect(p.resultOf(n)).toBe(6) // nothing is limited
+    const warnings = tag(String(n.text), "warnings") ?? ""
+    expect(warnings.match(/Large workflow/g)?.length).toBe(1)
+    expect(warnings).toMatch(/1\.5M/)
+    await p.settled(out.runId!)
+    expect(await p.control({ action: "status", runId: out.runId })).toMatch(/Large workflow/)
+  })
+
   test("P55 exactly 25 agents does not warn", async () => {
     const p = await h.setup()
     await p.call({ script: script(`return (await parallel(Array.from({ length: 25 }, (_, i) => () => agent("a" + i)))).length`) })

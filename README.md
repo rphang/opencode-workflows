@@ -707,8 +707,8 @@ agents, and a big fan-out can use many times the tokens of a single chat. For ex
 - Agents use the parent session's model unless the script sets `model`. A script can pick a cheaper
   model or `effort: 'low'` for mechanical stages. The tree and `/workflows <runId>` show which model
   each agent actually ran on.
-- A run with more than 25 agents gets a large-workflow warning (advisory only). With
-  `sizeGuideline`, the threshold is that guideline's count.
+- A run with more than 25 agents, or whose projected token total passes 1.5M, gets a large-workflow
+  warning (advisory only). With `sizeGuideline`, the agent threshold is that guideline's count.
 - Hard limits per run: at most `min(16, CPUs - 2)` agents at once (extra calls queue), 1000 agents in
   total, and 4096 items per `parallel()`/`pipeline()` call.
 - Use a token `budget` (see [Usage](#asking-for-a-workflow)) for a hard ceiling.
