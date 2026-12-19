@@ -8,6 +8,13 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- An `agentType` agent whose opencode definition sets a `model` now runs on that model, as Claude
+  Code subagents do. The order is the script's `model`, then the agent's own model, then the parent
+  session's model. Before, children always got the parent's model. `effort` applies to whichever
+  model wins.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

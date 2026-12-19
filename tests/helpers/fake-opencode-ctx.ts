@@ -225,6 +225,8 @@ export interface FakeAgent {
   id: string
   mode: "subagent" | "primary" | "all"
   permissions: { action: string; resource: string; effect: "allow" | "deny" | "ask" }[]
+  /** The agent definition's own model (opencode `Agent.Info.model`). */
+  model?: { providerID: string; id: string; variant?: string }
 }
 
 /** Mirrors opencode 2.0.15's built-ins: build/plan are primary (plan denies edit), explore/general are subagents. */

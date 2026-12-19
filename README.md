@@ -110,8 +110,8 @@ run (6 agents, under a minute) is in [`demo/DEMO-OUTPUT.md`](demo/DEMO-OUTPUT.md
   In the desktop app (experimental), a composer pill and a side panel show the same tree
   ([Desktop app](#desktop-app-experimental)).
 - **The model each agent really ran on (extension).** Every agent records its actual model as
-  `provider/model#variant` (from the script's `model`, else the parent session's model, plus the
-  `effort` variant). It is shown in the tree, in `/workflows <runId>` and `workflow_control` status,
+  `provider/model#variant` (from the script's `model`, else the `agentType` agent's own model, else the
+  parent session's model, plus the `effort` variant). It is shown in the tree, in `/workflows <runId>` and `workflow_control` status,
   and saved in `agents/<i>.json`. If opencode runs an agent on another model than the one requested,
   the agent gets a warning.
 - **Safe by default.** Workflows start only when you opt in. Scripts run in a sandbox with no
@@ -699,7 +699,8 @@ Each agent is a full opencode session with its own context. The cost grows with 
 agents, and a big fan-out can use many times the tokens of a single chat. For example, the run in
 [`demo/DEMO-OUTPUT.md`](demo/DEMO-OUTPUT.md) used 6 agents and about 155k tokens.
 
-- Agents use the parent session's model unless the script sets `model`. A script can pick a cheaper
+- Agents use the parent session's model unless the script sets `model` or picks an `agentType` whose
+  definition sets one. A script can pick a cheaper
   model or `effort: 'low'` for mechanical stages. The tree and `/workflows <runId>` show which model
   each agent actually ran on.
 - A run with more than 25 agents gets a large-workflow warning (advisory only). With

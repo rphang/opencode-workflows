@@ -268,14 +268,16 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
   async function childAgent(
     agentType: string | undefined,
     parent: ParentSession | undefined,
-  ): Promise<{ agent?: string; rules: PermissionRule[] } | { error: string }> {
+  ): Promise<{ agent?: string; rules: PermissionRule[]; model?: ModelRef } | { error: string }> {
     const parentAgentID = options.parentAgent ?? parent?.agent
     let parentAgent: AgentInfo | undefined
     if (parentAgentID) {
       parentAgent = await agentInfo(parentAgentID)
       if (!parentAgent) return { error: `cannot resolve the parent session's agent "${parentAgentID}"` }
     }
-    if (!agentType || agentType === parentAgentID) return { agent: parentAgentID, rules: [] }
+    if (!agentType) return { agent: parentAgentID, rules: [] }
+    // P27: an explicit agentType brings its definition's model (after opts.model, before the parent's).
+    if (agentType === parentAgentID) return { agent: parentAgentID, rules: [], ...(parentAgent?.model ? { model: parentAgent.model } : {}) }
     const chosen = await agentInfo(agentType)
     if (!chosen) return { error: `unknown agent "${agentType}" (agentType)` }
     if (chosen.mode === "primary") return { error: `agent "${agentType}" is a primary agent and cannot run as a subagent` }
@@ -283,7 +285,11 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
     if (evaluatePermission(SUBAGENT_PERMISSION, chosen.id, parentRules) === "deny") {
       return { error: `agent "${agentType}" is denied as a subagent by the parent's permission rules` }
     }
-    return { agent: chosen.id, rules: (parentAgent?.permissions ?? []).filter((r) => r.effect !== "allow").map((r) => ({ ...r })) }
+    return {
+      agent: chosen.id,
+      rules: (parentAgent?.permissions ?? []).filter((r) => r.effect !== "allow").map((r) => ({ ...r })),
+      ...(chosen.model ? { model: chosen.model } : {}),
+    }
   }
 
   return {
@@ -578,17 +584,19 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         } catch (e) {
           warn(`could not read parent session: ${errMsg(e)}; using opencode defaults`)
         }
-        const resolved = await resolveChildModel(ctx, {
-          requested: request.opts.model,
-          effort: request.opts.effort,
-          parentModel: parent?.model,
-        })
-        for (const w of resolved.warnings) warn(w)
-        if (stopReason) return stoppedOutcome()
-
         // Child agent (P27, P61): validated before anything is created.
         const chosen = await childAgent(request.opts.agentType, parent)
         if ("error" in chosen) return { status: "failed", retryable: false, error: chosen.error, usage }
+        if (stopReason) return stoppedOutcome()
+
+        // Model (P25, P26, P27): opts.model, then the agentType's own model, then the parent's.
+        const resolved = await resolveChildModel(ctx, {
+          requested: request.opts.model,
+          effort: request.opts.effort,
+          agentModel: chosen.model,
+          parentModel: parent?.model,
+        })
+        for (const w of resolved.warnings) warn(w)
         if (stopReason) return stoppedOutcome()
 
         // Worktree isolation (P28).

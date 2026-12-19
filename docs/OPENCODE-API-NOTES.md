@@ -159,7 +159,8 @@ generic message). The idle hook, freeform input and background-subagent waits we
   ```
   - `model` is `{providerID, id, variant?}`. If you omit it, the child does **not** inherit the
     parent's model. It gets opencode's default (a free `opencode/*` model), and `get()` shows no
-    `model` field. So the runner always passes the parent's model explicitly (P25).
+    `model` field. So the runner always passes a model explicitly: `opts.model`, else the `agentType`
+    agent's own `model` (`agent.get` → `Agent.Info.model`), else the parent's model (P25, P27).
   - A `variant` is stored as given, e.g. `{…, "variant":"high"}`. When no variant is given, opencode
     fills in `"default"`.
   - The plugin `create` has no `parentID` *(source: plugin/host.ts)*. The default `location` is the

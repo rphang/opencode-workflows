@@ -10,6 +10,7 @@ import { MAX_FANOUT_ITEMS } from "../../src/prelude.ts"
 import { FakeRunner, sleep } from "../helpers/fake-runner.ts"
 import { createHarness, script, tag, type Harness } from "../helpers/plugin-harness.ts"
 import { childPrompt } from "../../src/opencode/runner.ts"
+import { DEFAULT_AGENTS } from "../helpers/fake-opencode-ctx.ts"
 
 let h: Harness
 beforeEach(async () => {
@@ -294,6 +295,34 @@ describe("P27 agentType", () => {
     await p.notification(0)
     expect(p.fake.calls.create[0].agent).toBe("explore")
     expect(p.fake.children()[0]!.info.agent).toBe("explore")
+  })
+
+  const reviewer = { id: "reviewer", mode: "subagent" as const, permissions: [], model: { providerID: "anthropic", id: "claude-haiku-4-5" } }
+
+  test("P27 an agentType with its own model runs on that model (script model, then agent model, then the session's)", async () => {
+    const p = await h.setup({ real: true, fake: { agents: [...DEFAULT_AGENTS, reviewer] } })
+    await p.call({
+      script: script(`return await parallel([
+        () => agent("a", { agentType: "reviewer" }),
+        () => agent("b", { agentType: "reviewer", model: "openai/gpt-5" }),
+        () => agent("c", { agentType: "explore" }),
+        () => agent("d"),
+      ])`),
+    })
+    await p.notification(0)
+    const models = p.fake.calls.create.map((c: any) => [c.agent, c.model])
+    expect(models).toContainEqual(["reviewer", { providerID: "anthropic", id: "claude-haiku-4-5" }])
+    expect(models).toContainEqual(["reviewer", { providerID: "openai", id: "gpt-5" }])
+    // An agent without a model of its own, and no agentType: the parent session's model.
+    expect(models.filter(([a]: any) => a !== "reviewer").every(([, m]: any) => m.providerID === "openai" && m.id === "gpt-5.4-mini")).toBe(true)
+    expect(models.length).toBe(4)
+  })
+
+  test("P27 opts.effort applies to the agent definition's model", async () => {
+    const p = await h.setup({ real: true, fake: { agents: [...DEFAULT_AGENTS, reviewer] } })
+    await p.call({ script: script(`return await agent("x", { agentType: "reviewer", effort: "max" })`) })
+    await p.notification(0)
+    expect(p.fake.calls.create[0].model).toEqual({ providerID: "anthropic", id: "claude-haiku-4-5", variant: "max" })
   })
 })
 

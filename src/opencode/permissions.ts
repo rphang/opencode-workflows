@@ -9,6 +9,7 @@
 
 import type { Plugin } from "@opencode/plugin"
 import { createWorkflowChildLookup } from "./children.ts"
+import type { ModelRef } from "./model.ts"
 
 export interface PermissionRule {
   action: string
@@ -47,6 +48,8 @@ export interface AgentInfo {
   id: string
   mode?: "subagent" | "primary" | "all"
   permissions: PermissionRule[]
+  /** The agent definition's own model (opencode `Agent.Info.model`), when it sets one. */
+  model?: ModelRef
 }
 
 type AgentCtx = Pick<Plugin.Context, "agent">
@@ -66,7 +69,16 @@ export async function getAgentInfo(ctx: AgentCtx, agentID: string): Promise<Agen
     id: String(data.id ?? agentID),
     mode: data.mode,
     permissions: Array.isArray(data.permissions) ? data.permissions.map((r: PermissionRule) => ({ ...r })) : [],
+    ...agentModelOf(data.model),
   }
+}
+
+/** `{model}` when `value` is a model ref `{providerID, id, variant?}`, else nothing. */
+function agentModelOf(value: unknown): { model?: ModelRef } {
+  if (!value || typeof value !== "object") return {}
+  const { providerID, id, variant } = value as Partial<ModelRef>
+  if (typeof providerID !== "string" || !providerID || typeof id !== "string" || !id) return {}
+  return { model: { providerID, id, ...(typeof variant === "string" && variant ? { variant } : {}) } }
 }
 
 /**

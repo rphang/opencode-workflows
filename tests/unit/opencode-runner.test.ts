@@ -112,6 +112,28 @@ describe("model.ts", () => {
     expect(r.warnings.join("\n")).toContain("nosuchmodel")
   })
 
+  test("P27 the agent definition's model sits between opts.model and the parent's model", async () => {
+    const { ctx, calls } = createFakeCtx()
+    const parentModel = { providerID: "openai", id: "gpt-5.4-mini", variant: "default" }
+    const agentModel = { providerID: "anthropic", id: "claude-haiku-4-5" }
+    expect(await resolveChildModel(ctx as any, { parentModel, agentModel })).toEqual({ model: agentModel, warnings: [] })
+    expect(await resolveChildModel(ctx as any, { parentModel, agentModel, requested: "openai/gpt-5" })).toEqual({
+      model: { providerID: "openai", id: "gpt-5" },
+      warnings: [],
+    })
+    expect(calls.modelList).toBe(0)
+    // An unknown opts.model falls back to the agent's model, not the parent's.
+    const unknown = await resolveChildModel(ctx as any, { parentModel, agentModel, requested: "nosuchmodel" })
+    expect(unknown.model).toEqual(agentModel)
+    expect(unknown.warnings.join("\n")).toMatch(/nosuchmodel.*agent's model/)
+    // Effort maps onto the agent's model; it replaces a variant the agent definition set.
+    const effort = await resolveChildModel(ctx as any, { parentModel, agentModel: { ...agentModel, variant: "high" }, effort: "max" })
+    expect(effort.model).toEqual({ ...agentModel, variant: "max" })
+    // A bare alias prefers the agent model's provider.
+    const alias = await resolveChildModel(ctx as any, { parentModel, agentModel, requested: "claude-haiku" })
+    expect(alias.model).toEqual({ providerID: "anthropic", id: "claude-haiku-4-5" })
+  })
+
   test("P26 effort maps to a variant the model lists", async () => {
     const { ctx } = createFakeCtx()
     const parentModel = { providerID: "openai", id: "gpt-5.4-mini", variant: "default" }
