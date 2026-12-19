@@ -183,12 +183,12 @@ describe("discovery (P53)", () => {
 
   test("personal dir defaults to XDG_CONFIG_HOME from env option", () => {
     write(path.join(configHome, "opencode", "workflows", "p.js"), wf("via-env"))
-    const r = resolveWorkflow("via-env", repo, { env: { XDG_CONFIG_HOME: configHome }, bundledDir: emptyBundled })
+    const r = resolveWorkflow("via-env", repo, { env: { XDG_CONFIG_HOME: configHome }, claudeConfigDir: claudeHome, bundledDir: emptyBundled })
     expect(r?.origin).toBe("personal")
   })
 
   test("bundled dir defaults to the real one and includes deep-research", () => {
-    const r = resolveWorkflow("deep-research", repo, { configHome })
+    const r = resolveWorkflow("deep-research", repo, { configHome, claudeConfigDir: claudeHome })
     expect(r?.origin).toBe("bundled")
     expect(r?.path).toBe(path.join(BUNDLED_WORKFLOWS_DIR, "deep-research.js"))
   })

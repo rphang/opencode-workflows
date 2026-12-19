@@ -14,8 +14,8 @@ may contain breaking changes.
   in the project (from the working directory up to the repository root) and `~/.claude/workflows/`
   (`$CLAUDE_CONFIG_DIR/workflows/` if set). An `.opencode` workflow wins a name clash at the same
   level, and `save` never writes into `.claude/` (P53).
-  The live e2e harness sets `CLAUDE_CONFIG_DIR` inside its sandbox, so live tests never load your
-  own Claude Code workflows.
+  The live e2e harness sets `CLAUDE_CONFIG_DIR` inside its sandbox, and the registry unit tests pass
+  their own Claude Code config dir, so tests never load your own Claude Code workflows.
 - The Large workflow warning also fires when a run's projected token total passes 1.5M, as in Claude
   Code, not only above 25 agents. Once 3 agents have finished, each unfinished agent is projected at
   their mean usage. Cache reads are left out, because opencode's session totals count the cached
