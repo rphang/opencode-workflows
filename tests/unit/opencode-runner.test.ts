@@ -754,6 +754,47 @@ describe("createOpencodeRunner", () => {
 
 // ---------------------------------------------------------------------------------------------
 
+describe("a child session deleted mid-run (opencode 2.6 SessionNotFoundError)", () => {
+  const notFound = (sessionID: string) =>
+    Object.assign(new Error(`Session not found: ${sessionID}`), { _tag: "SessionNotFoundError", sessionID })
+
+  test("the agent fails with a clear, non-retryable reason when the child's session is gone", async () => {
+    const { fake, runner } = setup({ respond: () => ({ text: "done" }) })
+    const deleted = new Set<string>()
+    const session = fake.ctx.session as any
+    for (const method of ["get", "context"] as const) {
+      const original = session[method].bind(session)
+      session[method] = async (input: { sessionID: string }) => {
+        if (deleted.has(input.sessionID)) throw notFound(input.sessionID)
+        return original(input)
+      }
+    }
+    const originalPrompt = session.prompt.bind(session)
+    session.prompt = async (input: { sessionID: string; text: string }) => {
+      const r = await originalPrompt(input)
+      deleted.add(input.sessionID) // the user deletes the child while it runs
+      return r
+    }
+    const out = await runner.run(req("x").request)
+    expect(out).toMatchObject({ status: "failed", retryable: false, sessionID: fake.children()[0].info.id })
+    if (out.status !== "failed") return
+    expect(out.error).toBe(`agent session ${fake.children()[0].info.id} was deleted while the agent ran`)
+  })
+
+  test("a SessionNotFoundError for another session stays a plain error", async () => {
+    const { fake, runner } = setup({ respond: () => ({ text: "done" }) })
+    const session = fake.ctx.session as any
+    session.context = async () => {
+      throw notFound("ses_other")
+    }
+    const out = await runner.run(req("x").request)
+    expect(out.status).toBe("failed")
+    if (out.status !== "failed") return
+    expect(out.retryable).toBeUndefined()
+    expect(out.error).toBe("Session not found: ses_other")
+  })
+})
+
 describe("X18 the agent's resolved model", () => {
   test("X18 formatModelRef: provider/model#variant, variant only when set (opencode's \"default\" is no variant)", () => {
     expect(formatModelRef({ providerID: "openai", id: "gpt-5.4-mini" })).toBe("openai/gpt-5.4-mini")

@@ -14,6 +14,9 @@ may contain breaking changes.
   Code subagents do. The order is the script's `model`, then the agent's own model, then the parent
   session's model. Before, children always got the parent's model. `effort` applies to whichever
   model wins.
+- On opencode 2.6+, an agent whose child session is deleted while it runs now fails with
+  `agent session <id> was deleted while the agent ran` and is not retried. Before, it failed with
+  a generic error that `retries` could repeat.
 
 ### Security
 

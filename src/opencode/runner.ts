@@ -228,6 +228,16 @@ export const STEER_VERIFY_DELAYS_MS: readonly number[] = [0, 50, 150, 300, 600, 
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+/**
+ * opencode 2.6+ rejects a call on a missing session with a `SessionNotFoundError` (`_tag`, `sessionID`;
+ * `@opencode/protocol/errors`). Duck-typed: the plugin has no runtime import from opencode.
+ */
+export function isSessionNotFound(e: unknown, sessionID: string): boolean {
+  if (!e || typeof e !== "object") return false
+  const { _tag, sessionID: missing } = e as { _tag?: unknown; sessionID?: unknown }
+  return _tag === "SessionNotFoundError" && (missing === undefined || missing === sessionID)
+}
+
 export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunnerOptions): AgentRunner {
   const registry = options.registry ?? createSubmitRegistry(ctx.storage)
   const jobs = options.jobs ?? createJobTracker(ctx.storage)
@@ -728,6 +738,10 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         return await main()
       } catch (e) {
         if (stopReason) return stoppedOutcome()
+        if (sessionID && isSessionNotFound(e, sessionID)) {
+          // Deleted (by the user) while it ran: say so, and never retry it in a new session (X32).
+          return { status: "failed", retryable: false, error: `agent session ${sessionID} was deleted while the agent ran`, usage, sessionID }
+        }
         await refreshUsage()
         return { status: "failed", error: errMsg(e), usage, sessionID }
       } finally {
