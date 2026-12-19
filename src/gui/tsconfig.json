@@ -1,0 +1,10 @@
+{
+  // The desktop companion as the plugin VM sees it: the host's ambient types (contract types, `require`,
+  // `module`, frame-clock timers; no Bun, node or DOM). `npm run typecheck` runs it after the root program.
+  "extends": "@opencode/plugin/gui-experimental/tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true
+  },
+  "include": ["${configDir}/**/*.ts"]
+}

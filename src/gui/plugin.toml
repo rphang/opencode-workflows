@@ -1,0 +1,15 @@
+#:schema ../../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+# The desktop app companion's manifest (OpenCode Psychoscript GUI plugin). scripts/build-gui.ts copies it
+# to dist/gui/plugin.toml with `version` set to the package's; the package's `./gui-experimental`
+# export points there. Contract 1.21 is opencode 2.6.0; `server-write` lets it call the server plugin's
+# RPC (`server-rpc` alone would need contract 1.22, and an unknown capability breaks the manifest).
+id = "dynamic-workflows"
+name = "Dynamic workflows"
+version = "0.0.0"
+contract = "1.21"
+description = "Workflow runs of the session: a composer pill, the live progress tree as a side panel, and a notification when a run finishes"
+entry = "init.js"
+capabilities = ["server-write"]
+license = "MIT"
+homepage = "https://github.com/rphang/opencode-workflows#readme"
+authors = ["rphang"]

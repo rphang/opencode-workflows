@@ -62,7 +62,7 @@ jobs:
         id: typecheck
         if: steps.install.outcome == 'success'
         continue-on-error: true
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Unit and parity tests
         id: tests
