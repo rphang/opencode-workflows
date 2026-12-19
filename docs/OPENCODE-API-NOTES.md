@@ -6,6 +6,26 @@ the throwaway plugins in `tests/e2e/spikes/` (`explore.js`, `runner-live.ts`), u
 The fake in `tests/helpers/fake-opencode-ctx.ts` mirrors these shapes. The first section lists what
 changed in **2.3.0** (the current pin).
 
+## psychoscript per opencode release *(source)*
+
+opencode pulls psychoscript in through `@opencode/codemode` (`packages/codemode/package.json` at each
+tag). The plugin runs its own instance, pinned to the version of the newest opencode line it targets.
+
+| opencode | psychoscript |
+|---|---|
+| 2.4.0, 2.4.1 | 0.2.1 |
+| 2.4.2, 2.4.3 | 0.3.0 |
+| 2.5.0 | 0.15.0 |
+| 2.5.1 | 0.16.0 |
+| 2.6.0 to 2.6.4 | 0.20.0 (the plugin's pin) |
+
+From 0.5 on, a failed run's message is Node-style (`Name: msg` plus `at fn (<program>:L:C)` frames, and
+a source excerpt for parse errors) instead of `msg (line L, col C)`; a thrown non-Error reads
+`Uncaught 42` (was `Uncaught: 42`). From 0.20 the VM no longer warms itself up (`Runtime.warmup()`).
+opencode 2.6.x's codemode runs it with `translate: {functions:"drop", promises:"await",
+arrayBuffers:"preserve"}` and an optional `globalObject`; none of that applies to the plugin's own
+instance.
+
 ## Changes in 2.4.x (2.4.3) *(source and executed probes; not re-verified live)*
 
 Read from the `v2.3.0..v2.4.3` tags; claims were checked by a second, adversarial pass (source and
@@ -28,8 +48,8 @@ probe scripts). The plugin's unit and parity suites pass against 2.4.3.
 - **Permission reject batch narrowed** (#64343): rejecting a request rejects the pending requests of
   the same session with the same `source.messageID` (requests without a source all match), no longer
   every pending request of the session.
-- **Code Mode / interpreter.** `@opencode/codemode` now wraps **psychoscript** 0.3.0, a separate
-  package (#64487 and others). codemode runs it with `translate: {functions:"drop", promises:"await"}`:
+- **Code Mode / interpreter.** `@opencode/codemode` now wraps **psychoscript**, a separate
+  package (#64487 and others; 0.2.1 in 2.4.0/2.4.1, 0.3.0 from 2.4.2, see the table below). codemode runs it with `translate: {functions:"drop", promises:"await"}`:
   a function inside a host-call argument is silently dropped and a promise argument is awaited
   (both were errors before). psychoscript's own default is `"error"`, and its root entry imports no
   `effect`. The plugin therefore runs scripts on psychoscript directly (see AGENTS.md). Newly

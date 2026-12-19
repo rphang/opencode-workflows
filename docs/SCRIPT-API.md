@@ -172,14 +172,19 @@ interpreter.
   `Object.freeze` and `WeakMap` work, but plain objects and closures read better.
 - **`agent()` options and other arguments are plain data.** A function or a promise inside them fails
   the call ("contains a function", "contains an un-awaited Promise"): await first, then pass the value.
-- **Error locations:** a failed run reports script line numbers; inside the script, `e.message` is
-  reliable but the line numbers in `e.stack` count the interpreter's wrapper lines.
+- **Error locations:** a failed run reports one line ending in the script position, `(line N, col
+  C)`, even when the error came from inside `parallel()` or another global; inside the script,
+  `e.message` is reliable but the line numbers in `e.stack` count the interpreter's wrapper lines.
+- **Where it differs from JavaScript:** `sort()` without a comparator sorts numbers numerically
+  (`[10, 9, 1].sort()` is `[1, 9, 10]`) and throws a `TypeError` on objects, so pass a comparator
+  such as `(a, b) => a.age - b.age`. `String(fn)` returns the function's source. `toLocaleString()`
+  follows the host's locale.
 - **Pending promises are capped at 10,000.** `parallel`/`pipeline` accept 4,096 items, but with
   `async` wrappers that each `await agent(...)` the cap is reached at about 3,300; pass plain thunks
   (`() => agent(x)`) or non-async stages for very large fan-outs.
 - **Available:** async/await, closures, arrow functions, destructuring, spread, template literals,
-  `Promise`, `Map`, `Set`, `JSON`, `Math`, `RegExp`, array methods, and `new Date(x)` with an
-  argument.
+  `Promise`, `Map`, `Set`, `JSON`, `Math`, `RegExp`, array methods, typed arrays, and `new Date(x)`
+  with an argument.
 - **Deterministic:** `Date.now()`, `Math.random()`, `crypto.randomUUID()`/`getRandomValues()` and a
   no-argument `new Date()` throw, because they
   would break resume. Pass timestamps in through `args`, and vary prompts by index instead of

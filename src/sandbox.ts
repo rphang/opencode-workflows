@@ -1,5 +1,5 @@
 // Runs workflow script bodies in the psychoscript interpreter (the confined JS interpreter opencode's
-// own codemode wraps since opencode 2.4). Using it directly, through its Promise API, keeps the
+// own codemode wraps since opencode 2.4; this plugin pins the version opencode 2.6.x uses). Using it directly, through its Promise API, keeps the
 // sandbox independent of opencode's `effect` version: psychoscript's root entry imports no effect,
 // so the host's runtime-module override of `effect` (which every opencode release may move) never
 // reaches the interpreter. Arguments crossing to the host are strict (`translate` "error"): a
@@ -30,6 +30,9 @@
 // hygiene, not a security boundary — deliberate evasion such as `new Date(0).constructor.now()`
 // still reaches the native clock.
 // If the body declares its own binding named `Date`, no rewrite happens (its semantics are kept).
+//
+// Diagnostics: psychoscript's Node-style stack traces are folded into one line ending in the innermost
+// body location, `(line N, col C)` (see remapMessage).
 //
 // Abort: executeProgram races the run (psychoscript's `run({signal})`, which stops the interpreter,
 // busy loops included) against the signal, and wraps every host
@@ -238,7 +241,32 @@ export function buildProgram(body: string, args: unknown): string {
   return `${HEADER_BEFORE_ARGS}const args = ${argsLiteral(args)};\n${GUARDS}\n${OPEN}\n${rewritten}${CLOSE}`
 }
 
+// psychoscript (0.5+) reports a failed run as Node prints an uncaught error: the `Name: message` head,
+// then `    at fn (<program>:L:C)` frames, innermost first and including the prelude's and the wrapper's
+// own frames, and for a parse error a blank line and a source excerpt. A value that is not an Error
+// reads `Uncaught <value>`. The result keeps the head only and appends the innermost frame that lies
+// in the body, body-relative, so an error raised in the prelude (e.g. `parallel(5)`) points at the
+// user's calling line. Frames only in the prelude/guards are reported as runtime locations.
+const FRAME = /^ +at (?:async )?(?:.*? \()?<program>:(\d+):(\d+)\)?$/
+
 function remapMessage(message: string, offset: number): string {
+  const lines = message.split("\n")
+  const first = lines.findIndex((l) => FRAME.test(l))
+  if (first === -1) return remapLegacy(message, offset)
+  const head = lines.slice(0, first).join("\n").trimEnd()
+  const frames: [number, number][] = []
+  for (const l of lines.slice(first)) {
+    const m = FRAME.exec(l)
+    if (m) frames.push([Number(m[1]), Number(m[2])])
+  }
+  const inBody = frames.find(([line]) => line > offset)
+  if (inBody) return `${head} (line ${inBody[0] - offset}, col ${inBody[1]})`
+  const [line, col] = frames[0]!
+  return offset === 0 ? `${head} (line ${line}, col ${col})` : `${head} (workflow runtime line ${line}, col ${col})`
+}
+
+/** Messages without stack frames (older psychoscript, or text a host function raised): rewrite inline locations. */
+function remapLegacy(message: string, offset: number): string {
   if (offset === 0) return message
   // Locations inside the prelude/guards are reported as runtime locations, never as body lines.
   const fmt = (line: number, col: number) =>
@@ -246,6 +274,18 @@ function remapMessage(message: string, offset: number): string {
   return message
     .replace(/\(line (\d+), col (\d+)\)/g, (_m, l, c) => fmt(Number(l), Number(c)))
     .replace(/\((\d+):(\d+)\)/g, (_m, l, c) => fmt(Number(l), Number(c) + 1))
+}
+
+let warmed: Promise<void> | undefined
+
+/**
+ * Warms psychoscript's VM loop up once per process (about 35 ms, on a scratch runtime of its own):
+ * since 0.20 the interpreter no longer does it by itself, and a long-lived Bun host that skips it
+ * can run later programs 2-4x slower. Speed only; safe to call any number of times, never rejects.
+ */
+export function warmupInterpreter(): Promise<void> {
+  warmed ??= Runtime.warmup().catch(() => {})
+  return warmed
 }
 
 class AbortedError extends Error {

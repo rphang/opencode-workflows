@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { BODY_LINE_OFFSET, buildProgram, checkBodySyntax, executeProgram, type ExecuteResult, type HostGlobal } from "../../src/sandbox.ts"
+import { BODY_LINE_OFFSET, buildProgram, checkBodySyntax, executeProgram, warmupInterpreter, type ExecuteResult, type HostGlobal } from "../../src/sandbox.ts"
 import { PRELUDE } from "../../src/prelude.ts"
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -30,6 +30,15 @@ function err(r: ExecuteResult): { error: string; kind: string } {
   if (r.ok) throw new Error(`expected failure, got value ${JSON.stringify(r.value)}`)
   return r
 }
+
+describe("interpreter warm-up", () => {
+  test("warmupInterpreter() runs once per process, never rejects, and runs still work afterwards", async () => {
+    const a = warmupInterpreter()
+    expect(warmupInterpreter()).toBe(a)
+    await a
+    expect(ok(await run("return [1, 2].map((x) => x * 2)"))).toEqual([2, 4])
+  })
+})
 
 describe("buildProgram / top-level semantics (P12)", () => {
   test("top-level return value is the result", async () => {
@@ -71,7 +80,8 @@ describe("args injection (P05)", () => {
   })
   test("multi-line args do not shift body lines", async () => {
     const r = err(await run("null.x", { a: "l1\nl2\nl3" }))
-    expect(r.error).toContain("line 1")
+    expect(r.error).toMatch(/\(line 1, col 1\)$/)
+    expect(r.error).not.toContain("\n")
   })
 })
 
@@ -123,6 +133,10 @@ describe("determinism guards (P15)", () => {
   test("instanceof rewrite nests and handles parentheses", async () => {
     expect(ok(await run("const d = new Date(0)\nreturn [(d) instanceof Date, ({}) instanceof Date, (new Date(1) instanceof Date) === true, 'x' instanceof Date]"))).toEqual([true, false, true, false])
   })
+  test("crypto.getRandomValues on a typed array throws with guidance", async () => {
+    const r = ok(await run("try { crypto.getRandomValues(new Uint32Array(1)); return 'ran' } catch (e) { return 'threw:' + e.message }"))
+    expect(r).toMatch(/^threw:.*crypto\.getRandomValues\(\).*not available/)
+  })
   test("captured natives are hidden from the body", async () => {
     expect(ok(await run("return [typeof __wf_Math, typeof __wf_Date, typeof __wf_gMath, typeof __wf_gDate]"))).toEqual(["undefined", "undefined", "undefined", "undefined"])
   })
@@ -139,12 +153,13 @@ describe("determinism guards (P15)", () => {
   })
   test("line numbers stay correct after the Date rewrite", async () => {
     const r = err(await run("const d = new Date(0)\nconst e = new Date(1)\nnull.x"))
-    expect(r.error).toContain("line 3")
+    expect(r.error).toMatch(/\(line 3, col 1\)$/)
+    expect(r.error).not.toContain("<program>")
   })
 })
 
 describe("sandbox isolation (P16)", () => {
-  for (const name of ["require", "process", "globalThis", "fetch", "Bun", "setTimeout", "eval", "import", "window", "Deno"]) {
+  for (const name of ["require", "process", "globalThis", "fetch", "Bun", "setTimeout", "eval", "import", "window", "Deno", "Atomics", "queueMicrotask", "performance"]) {
     if (name === "import") continue
     test(`${name} is not reachable`, async () => {
       expect(ok(await run(`return typeof ${name}`))).toBe("undefined")
@@ -325,7 +340,29 @@ describe("errors and diagnostics", () => {
   test("runtime errors are reported with body-relative line numbers", async () => {
     const r = err(await run("\nconst x = 1\nnull.y"))
     expect(r.kind).toBe("ExecutionFailure")
-    expect(r.error).toContain("line 3")
+    expect(r.error).toBe("TypeError: Cannot read properties of null (reading 'y'). (line 3, col 1)")
+  })
+  test("runtime errors are one line: no interpreter stack frames or wrapper locations", async () => {
+    const r = err(await run("const f = () => null.y\nconst g = () => f()\ng()"))
+    expect(r.error).not.toContain("\n")
+    expect(r.error).not.toContain("<program>")
+    // The innermost body frame wins.
+    expect(r.error).toMatch(/\(line 1, col \d+\)$/)
+  })
+  test("an error raised inside the prelude points at the user's calling line", async () => {
+    const r = err(await run("const x = 1\nawait parallel(5)"))
+    expect(r.error).toMatch(/^TypeError: parallel\(\) expects an array.*\(line 2, col \d+\)$/)
+  })
+  test("a thrown non-Error value is reported with its body line", async () => {
+    const r = err(await run("throw 42"))
+    expect(r.kind).toBe("ExecutionFailure")
+    expect(r.error).toBe("Uncaught 42 (line 1, col 1)")
+  })
+  test("unsupported syntax is reported with a body-relative line", async () => {
+    const r = err(await run("const a = 1\nclass A { static { } }\nreturn 1"))
+    expect(r.kind).toBe("UnsupportedSyntax")
+    expect(r.error).toMatch(/^SyntaxError: Class static blocks are not supported\..*\(line 2, col \d+\)$/)
+    expect(r.error).not.toContain("<program>")
   })
   test("uncaught script error surfaces message", async () => {
     const r = err(await run("throw new Error('boom')"))
