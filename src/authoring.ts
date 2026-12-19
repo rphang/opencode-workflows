@@ -182,8 +182,9 @@ Each run has a \`runId\` and a transcript directory holding \`script.js\` and \`
 per finished agent with its actual return value). To continue after a stop, a failure or a script
 edit, relaunch with \`{scriptPath, resumeFromRunId}\`. The run is replayed in agent START order: the
 longest unchanged prefix of completed \`agent()\` calls (same prompt and options) returns cached
-results instantly; the first changed, failed or unfinished call and EVERY call after it runs live.
-Same script + same args → 100% cache hit. Resuming an unknown run fails with \`nothing to resume\`.
+results without running them, in the order the earlier run finished them (so \`pipeline()\` and
+\`parallel()\` stages start in the same order again); the first changed, failed or unfinished call and
+EVERY call started after it runs live. Same script + same args → 100% cache hit. Resuming an unknown run fails with \`nothing to resume\`.
 Only resume or relaunch when the user asks for it.
 
 **Per-agent outputs.** Before diagnosing an empty or unexpected result, check what each agent returned — do
@@ -194,7 +195,7 @@ footer for the next page); \`agent: "3"\` (or \`"#3"\`, or an exact label) gives
 return value, 50,000 characters per page. It is for a finished run, not a progress check: while the run is
 going it only repeats the status note. On disk the same data is in the transcript directory:
 \`journal.jsonl\` has one \`{type:"result", index, status, value | error}\` line per finished agent in
-completion order (a resumed run journals its cached agents again; the last line for an index wins), and
+completion order (a resumed run journals its cached agents again, in the order it hands them back; the last line for an index wins), and
 \`agents/<i>.json\` holds each agent's full record (prompt, result, error, usage, child session id). Prefer the
 action over reading those files: the directory is outside the project, so every read needs the user's
 \`external_directory\` approval (a headless \`opencode serve\` turn can block on that ask), and the read tool

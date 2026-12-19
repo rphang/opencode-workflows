@@ -517,9 +517,11 @@ have the same name, the closest project directory wins, and project wins over pe
 
 Each run has a transcript directory with `script.js`, `journal.jsonl` (one line per finished agent,
 in completion order), `run.json` and `agents/<i>.json`. After a stop, a failure or a script edit, ask the model to relaunch
-with `resumeFromRunId`. The longest unchanged prefix of `agent()` calls returns cached results at
-once. Everything from the first changed or unfinished call onward runs live. A cached agent keeps
-the model it ran on in the original run.
+with `resumeFromRunId`. The longest unchanged prefix of `agent()` calls returns cached results
+without running anything, in the order the earlier run finished them, so an unedited script is a
+100% cache hit even when `pipeline()` or `parallel()` stages finished out of order. Everything from
+the first changed or unfinished call onward runs live. A cached agent keeps the model it ran on in
+the original run.
 
 ## Script API
 

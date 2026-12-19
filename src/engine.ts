@@ -6,7 +6,9 @@
 //    preflighted and throws before any agent starts (P22). The agent-count cap applies, and the
 //    1001st call throws (P37). The call gets the next START index (the order agent() was called
 //    in, which is deterministic for resume) and a key from agentKey(). On resume the ReplayCursor
-//    is consulted first: a hit returns the cached value without running anything (P41). The budget
+//    is consulted first: a hit returns the cached value without running anything (P41), once its
+//    turn comes in the previous run's completion order (ReplayCursor.turn), so the script starts
+//    its later agents in the same order as before; finish() hands back what is still held. The budget
 //    hard ceiling applies next: once spent() >= total, agent() throws before starting (P34). Then
 //    the agent waits on the shared concurrency semaphore (P36) and runs through the AgentRunner.
 //    Outcome mapping: completed → value; stopped/failed → null (P23); schema_failed → throws
@@ -668,6 +670,8 @@ export class WorkflowRun {
     // Stop agents the script started but never awaited (or all of them, on stop/failure).
     this.sem.paused = false
     if (!this.controller.signal.aborted) this.controller.abort()
+    // Cached results still held for their turn (P41) are journaled for a later resume.
+    this.opts.resume?.close()
     this.cancelSummaryTimer()
     // Let the aborted agents record their final status and usage first, so the summary that
     // result() (the task notification) delivers is not stale. Bounded by finishGraceMs.
@@ -749,25 +753,30 @@ export class WorkflowRun {
     const label = opts.label ?? defaultLabel(prompt, index)
     if (phase !== undefined) this.addPhase(phase)
 
-    const cached = this.opts.resume?.take(index, key)
-    if (cached) {
+    const resume = this.opts.resume
+    const cached = resume?.take(index, key)
+    if (resume && cached) {
       this.nextIndex++
       const t = this.now()
       const record: AgentRecord = { index, key, label, phase, prompt, opts, status: "cached", usage: { ...cached.usage }, startedAt: t, endedAt: t }
       if (ctx.name) record.workflow = ctx.name
-      if (this.opts.resume?.sourceRunId) record.cachedFrom = this.opts.resume.sourceRunId
+      if (resume.sourceRunId) record.cachedFrom = resume.sourceRunId
       if (cached.sessionID) record.sessionID = cached.sessionID
       if (typeof cached.model === "string" && cached.model) record.model = cached.model
       record.result = cached.value === undefined ? null : cached.value
       this.records[index] = record
       this.afterSchedule()
       this.emitAgent(record)
-      // Re-journal so this run can itself be resumed.
-      const entry: JournalEntry = { ...cached }
-      this.io(() => this.opts.store.appendJournal(this.runId, entry))
       this.io(() => this.opts.store.writeAgentRecord(this.runId, { ...record }))
       this.markDirty()
-      return Promise.resolve(cached.value === undefined ? null : cached.value)
+      // The value comes back in the previous run's completion order (P41), and is re-journaled at
+      // that moment, so this run's journal keeps the order and the run can itself be resumed.
+      const value = cached.value === undefined ? null : cached.value
+      return resume.turn(index).then(() => {
+        const entry: JournalEntry = { ...cached }
+        this.io(() => this.opts.store.appendJournal(this.runId, entry))
+        return value
+      })
     }
 
     if (this.budgetTotal !== null) {

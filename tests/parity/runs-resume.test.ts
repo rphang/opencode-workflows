@@ -169,6 +169,96 @@ describe("P41 resume", () => {
     expect(p.resultOf(await p.notification(2))).toEqual(["done: A", "done: B"])
     expect(p.runner.calls.length).toBe(2)
   })
+
+  // Out-of-order completion (Claude Code v2.1.305 fixed the same bug). Cached results are handed
+  // back in the order the previous run finished them, so an unedited script starts its agents in
+  // the same order again.
+  const PIPE = `return await pipeline(["A", "B"], (x) => agent("s1 " + x), (prev, x) => agent("s2 " + x))`
+  const slowS1A = () => new FakeRunner().on("s1 A", { delayMs: 60 }).on("s1 B", { delayMs: 5 })
+
+  async function firstPipelineRun(runner: FakeRunner, src: string) {
+    const p = await h.setup({ runner })
+    const first = await p.call({ script: script(src) })
+    await p.notification(0)
+    await p.settled(first.runId!)
+    return first
+  }
+
+  async function relaunch(src: string, runId: string, runner = new FakeRunner()) {
+    const p2 = await h.setup({ runner })
+    const out = await p2.call({ script: script(src), resumeFromRunId: runId })
+    expect(out.error).toBeUndefined()
+    const result = p2.resultOf(await p2.notification(0))
+    await p2.settled(out.runId!)
+    return { runner, result, p2, out }
+  }
+
+  test("P41 an unedited relaunch is 100% cached when pipeline() items each run several agents and finish out of order", async () => {
+    const r1 = slowS1A()
+    const first = await firstPipelineRun(r1, PIPE)
+    // Item B's stage 2 started before item A's: the start order is not the script's item order.
+    expect(r1.prompts).toEqual(["s1 A", "s1 B", "s2 B", "s2 A"])
+    const { runner, result } = await relaunch(PIPE, first.runId!)
+    expect(runner.prompts).toEqual([])
+    expect(result).toEqual(["done: s2 A", "done: s2 B"])
+  })
+
+  test("P41 an unedited relaunch is 100% cached when parallel() thunks each run several agents in sequence", async () => {
+    const src = `return await parallel([async () => { await agent("a1"); return agent("a2") }, async () => { await agent("b1"); return agent("b2") }])`
+    const r1 = new FakeRunner().on("a1", { delayMs: 60 }).on("b1", { delayMs: 5 })
+    const first = await firstPipelineRun(r1, src)
+    expect(r1.prompts).toEqual(["a1", "b1", "b2", "a2"])
+    const { runner, result } = await relaunch(src, first.runId!)
+    expect(runner.prompts).toEqual([])
+    expect(result).toEqual(["done: a2", "done: b2"])
+  })
+
+  test("P41 a relaunch of a resumed run is still 100% cached (the order is kept across generations)", async () => {
+    const first = await firstPipelineRun(slowS1A(), PIPE)
+    const second = await relaunch(PIPE, first.runId!)
+    expect(second.runner.prompts).toEqual([])
+    const third = await relaunch(PIPE, second.out.runId!)
+    expect(third.runner.prompts).toEqual([])
+    expect(third.result).toEqual(["done: s2 A", "done: s2 B"])
+  })
+
+  test("P41 editing one item's stage-2 prompt reruns that call and the calls started after it only", async () => {
+    const edit = (item: string) => PIPE.replace(`agent("s2 " + x)`, `agent("s2 " + x + (x === "${item}" ? " v2" : ""))`)
+    // Item A's stage 2 started last: only it reruns.
+    const first = await firstPipelineRun(slowS1A(), PIPE)
+    const a = await relaunch(edit("A"), first.runId!)
+    expect(a.runner.prompts).toEqual(["s2 A v2"])
+    expect(a.result).toEqual(["done: s2 A v2", "done: s2 B"])
+    // Item B's stage 2 started third: it reruns, and so does item A's stage 2, which started after it.
+    const b = await relaunch(edit("B"), first.runId!)
+    expect(b.runner.prompts).toEqual(["s2 B v2", "s2 A"])
+    expect(b.result).toEqual(["done: s2 A", "done: s2 B v2"])
+  })
+
+  test("P41 a failed call reruns, and so does every call started after it, when items finish out of order", async () => {
+    const r1 = slowS1A().on("s2 B", { status: "failed", error: "api down" })
+    const first = await firstPipelineRun(r1, PIPE)
+    expect(r1.prompts).toEqual(["s1 A", "s1 B", "s2 B", "s2 A"])
+    const { runner, result } = await relaunch(PIPE, first.runId!)
+    expect(runner.prompts).toEqual(["s2 B", "s2 A"])
+    expect(result).toEqual(["done: s2 A", "done: s2 B"])
+  })
+
+  test("P41 doc example: a script that started A, B, C and D, edited to start A, C, B and D, returns A from cache and runs C, B and D", async () => {
+    const first = await firstPipelineRun(new FakeRunner(), `const out = []; for (const p of ["A", "B", "C", "D"]) out.push(await agent(p)); return out`)
+    const { runner, result } = await relaunch(`const out = []; for (const p of ["A", "C", "B", "D"]) out.push(await agent(p)); return out`, first.runId!)
+    expect(runner.prompts).toEqual(["C", "B", "D"])
+    expect(result).toEqual(["done: A", "done: C", "done: B", "done: D"])
+  })
+
+  test("P41 an edit that drops a call the previous run finished first does not hang the relaunch", async () => {
+    const r1 = new FakeRunner().on("A", { delayMs: 40 })
+    const first = await firstPipelineRun(r1, `return await parallel([() => agent("A"), () => agent("B")])`)
+    expect(r1.finished.map((f) => f.prompt)).toEqual(["B", "A"])
+    const { runner, result } = await relaunch(`return await agent("A")`, first.runId!)
+    expect(runner.prompts).toEqual([])
+    expect(result).toBe("done: A")
+  })
 })
 
 describe("P42 nothing to resume", () => {

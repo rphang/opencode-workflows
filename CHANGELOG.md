@@ -22,6 +22,14 @@ may contain breaking changes.
 - The plugin warms the interpreter up once when it starts, so later runs stay fast in a long-lived
   opencode process.
 
+### Fixed
+
+- Relaunching an unedited script with `resumeFromRunId` now reuses every completed agent, also when
+  the agents of `pipeline()` items or `parallel()` tasks finished out of order. Before, those later
+  stages started in another order on the relaunch, so completed agents ran again (Claude Code fixed
+  the same bug in v2.1.305). Cached results now come back to the script in the order the earlier
+  run finished them. The journal format is unchanged, so earlier runs resume the same way.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
