@@ -618,6 +618,39 @@ describe("journal and resume", () => {
     expect(s.usage.output).toBe(0)
   })
 
+  test("P41 the resumed run's journal lists cached results in the order they were handed back", async () => {
+    const r1 = new FakeRunner().on("s1 A", { delayMs: 40 })
+    const src = `return await pipeline(["A", "B"], (x) => agent("s1 " + x), (prev, x) => agent("s2 " + x))`
+    const first = run(src, { runner: r1 })
+    await first.wf.result()
+    await first.wf.settled()
+    const order1 = (await journal(first.wf.runId)).map((e) => e.index)
+    expect(order1).toEqual([1, 2, 0, 3])
+    const { cursor } = await loadForResume(store, first.wf.runId)
+    const r2 = new FakeRunner()
+    const second = run(src, { runner: r2, resume: cursor })
+    await second.wf.result()
+    await second.wf.settled()
+    expect(r2.prompts).toEqual([])
+    expect((await journal(second.wf.runId)).map((e) => e.index)).toEqual(order1)
+  })
+
+  test("P41 a cached result still held for its turn when the script returns is journaled, so a later resume reuses it", async () => {
+    const r1 = new FakeRunner().on("A", { delayMs: 40 })
+    const first = run(`return await parallel([() => agent("A"), () => agent("B")])`, { runner: r1 })
+    await first.wf.result()
+    await first.wf.settled()
+    // The edited script starts A (finished second last time), never B, and does not await A.
+    const second = run(`agent("A"); return 1`, { runner: new FakeRunner(), resume: (await loadForResume(store, first.wf.runId)).cursor })
+    expect((await second.wf.result()).status).toBe("completed")
+    await second.wf.settled()
+    expect((await journal(second.wf.runId)).map((e) => [e.index, e.status])).toEqual([[0, "completed"]])
+    const r3 = new FakeRunner()
+    const third = run(`return await agent("A")`, { runner: r3, resume: (await loadForResume(store, second.wf.runId)).cursor })
+    expect((await third.wf.result()).result).toBe("done: A")
+    expect(r3.prompts).toEqual([])
+  })
+
   test("P41 cached null values replay as null", async () => {
     const r1 = new FakeRunner().on("A", { value: null })
     const first = run(`return await agent("A")`, { runner: r1 })
