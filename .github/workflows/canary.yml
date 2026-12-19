@@ -3,8 +3,9 @@ name: Canary (latest opencode)
 # Early warning for new opencode releases. Daily, it compares opencode's latest
 # release with the version the plugin is pinned to; when a newer one exists, it
 # runs the type-check, the unit and parity suites, the build and the live
-# command checks (no model calls, no key) against it, and opens or updates an
-# issue when anything fails. Nothing is committed or published.
+# command checks (no model calls, no key) against it, and opens or updates one
+# rolling issue when anything fails (its comments name each failing version).
+# Nothing is committed or published.
 on:
   workflow_dispatch:
   schedule:
@@ -76,7 +77,9 @@ jobs:
         continue-on-error: true
         run: npm run build
 
-      # Loads the plugin in the real opencode CLI and checks command registration; no model calls.
+      # Loads the plugin in the real opencode CLI and checks command registration and the
+      # built desktop GUI part (GET /api/plugin/gui); no model calls. opencode only logs a
+      # warning when it refuses a GUI part, so the sandbox logs are scanned for those too.
       - name: Live command checks
         id: live
         if: steps.install.outcome == 'success'
@@ -84,7 +87,12 @@ jobs:
         env:
           OPENCODE_E2E: "1"
           OPENAI_API_KEY: unused
-        run: npx bun test tests/e2e/commands.test.ts --timeout 300000
+        run: |
+          npx bun test tests/e2e/commands.test.ts --timeout 300000
+          if grep -r -n -E --include='*.log' 'legacy Electron \.cjs GUI bundle|ignoring (invalid|unreadable)[^"]*\./gui-experimental' .sandbox; then
+            echo "::error::opencode refused the plugin's desktop GUI part (log lines above)"
+            exit 1
+          fi
 
       - name: Report
         if: always() && steps.versions.outputs.run == 'true'
@@ -111,7 +119,8 @@ jobs:
             echo "::notice::opencode $LATEST passes every check (pinned: $PINNED)"
             exit 0
           fi
-          title="Canary: opencode $LATEST fails the plugin's checks"
+          # One rolling issue for every failing release: a new version comments on the open one.
+          title="Canary: latest opencode fails the plugin's checks"
           body="opencode **$LATEST** (the plugin is pinned to $PINNED) fails at least one check.
 
           $summary

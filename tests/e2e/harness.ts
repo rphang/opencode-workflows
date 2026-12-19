@@ -325,13 +325,14 @@ function gitIn(dir: string, args: string[]): string {
 /**
  * Fresh git repo under .sandbox/e2e-<name>-<ts>, with a committed plugin loader
  * (`.opencode/plugins/workflows.js` statically re-exporting src/index.ts by absolute path).
- * Committed so opencode worktrees (P28) load the plugin too.
+ * Committed so opencode worktrees (P28) load the plugin too. `loader: false` leaves it out (a test
+ * that lists the plugin in the project's opencode.json instead).
  */
-export function createProject(name: string, files: Record<string, string> = {}): E2EProject {
+export function createProject(name: string, files: Record<string, string> = {}, opts: { loader?: boolean } = {}): E2EProject {
   const dir = join(SANDBOX, `e2e-${name}-${Date.now().toString(36)}`)
   mkdirSync(join(dir, ".opencode", "plugins"), { recursive: true })
   const entry = PLUGIN_ENTRY.replace(/\\/g, "/")
-  writeFileSync(join(dir, ".opencode", "plugins", "workflows.js"), `export { default } from ${JSON.stringify(entry)}\n`)
+  if (opts.loader !== false) writeFileSync(join(dir, ".opencode", "plugins", "workflows.js"), `export { default } from ${JSON.stringify(entry)}\n`)
   writeFileSync(join(dir, "README.md"), `# e2e ${name}\n`)
   const project: E2EProject = {
     dir,
@@ -351,6 +352,17 @@ export function createProject(name: string, files: Record<string, string> = {}):
   gitIn(dir, ["init", "-q"])
   project.commit("init")
   return project
+}
+
+/**
+ * The lines of a server log where opencode (2.6+) refused a plugin's desktop GUI part: the legacy
+ * Electron `.cjs` bundle, or a `./gui-experimental` export or manifest it could not use. The canary
+ * fails on any of them.
+ */
+export const GUI_WARNING = /legacy Electron \.cjs GUI bundle|ignoring (?:invalid|unreadable)[^\n]*\.\/gui-experimental/
+
+export function guiWarnings(log: string): string[] {
+  return log.split("\n").filter((l) => GUI_WARNING.test(l))
 }
 
 // ---- server --------------------------------------------------------------------------------------
