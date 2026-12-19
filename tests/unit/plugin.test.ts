@@ -137,7 +137,7 @@ async function setup(
   const deps: PluginDeps = {
     env: { XDG_CONFIG_HOME: configHome, ...opts.env },
     dataDir,
-    registryOptions: { configHome },
+    registryOptions: { configHome, claudeConfigDir: join(base, "claude-home") },
     watch: false,
     summaryThrottleMs: 5,
     createRunner: () => runner,

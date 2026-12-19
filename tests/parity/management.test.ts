@@ -314,6 +314,27 @@ describe("P53 saved workflows as commands", () => {
     expect(p.commands().has("rootonly")).toBe(true)
   })
 
+  test("P53 Claude Code's .claude/workflows (project and ~/.claude) are read-only sources; .opencode wins a name clash", async () => {
+    saveAt(join(h.projectDir, ".claude", "workflows"), "a.js", "cc-only", "from claude project")
+    saveAt(join(h.claudeHome, "workflows"), "b.js", "cc-mine", "from claude personal")
+    saveAt(join(h.projectDir, ".opencode", "workflows"), "c.js", "both", "opencode one")
+    saveAt(join(h.projectDir, ".claude", "workflows"), "c.js", "both", "claude one", `return "claude"`)
+    const p = await h.setup()
+    const cmds = p.commands()
+    expect(cmds.get("cc-only")!.description).toContain("from claude project")
+    expect(cmds.get("cc-mine")!.description).toContain("from claude personal")
+    expect(cmds.get("both")!.description).toContain("opencode one")
+    // Runs by name like any saved workflow.
+    await p.call({ name: "cc-only", args: "x" })
+    expect(p.resultOf(await p.notification(0))).toBe("x")
+    // `save` never writes into .claude/workflows.
+    const out = await p.call({ script: script(`return 1`, `{ name: "kept", description: "d" }`) })
+    await p.settled(out.runId!)
+    expect(await p.control({ action: "save", runId: out.runId, location: "project" })).toMatch(/Saved/)
+    expect(existsSync(join(h.projectDir, ".opencode", "workflows", "kept.js"))).toBe(true)
+    expect(existsSync(join(h.projectDir, ".claude", "workflows", "kept.js"))).toBe(false)
+  })
+
   test("P53 /<name> passes the rest of the line as args and launches through the workflow tool", async () => {
     saveAt(join(h.projectDir, ".opencode", "workflows"), "t.js", "triage", "triage issues", `return "triaged: " + args`)
     const p = await h.setup()

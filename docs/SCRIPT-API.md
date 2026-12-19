@@ -222,13 +222,16 @@ send messages; steering is a user and parent-model feature (README, "Steering a 
 |---|---|
 | Project | `.opencode/workflows/<name>.js` (any ancestor directory of the project; the closest wins) |
 | Personal | `~/.config/opencode/workflows/<name>.js` (`$XDG_CONFIG_HOME/opencode/workflows/` if set) |
+| Claude Code project (read-only) | `.claude/workflows/<name>.js` (same ancestor rule; below every `.opencode/workflows/`) |
+| Claude Code personal (read-only) | `~/.claude/workflows/<name>.js` (`$CLAUDE_CONFIG_DIR/workflows/` if set; below the opencode personal dir) |
 | Bundled | `deep-research` |
 
 Each valid script becomes a `/<name>` command. The rest of the command line becomes `args`: the
 model passes structured JSON when the workflow's `description` or `whenToUse` asks for it, and
-otherwise the line as a string. A project workflow wins over a personal one with the same name.
-`workflow_control save` writes a run's script to either directory, and never writes through a
-symlink.
+otherwise the line as a string. A project workflow wins over a personal one with the same name,
+and an `.opencode` workflow wins over a Claude Code `.claude` one at the same level.
+`workflow_control save` writes a run's script to either `.opencode`/opencode directory (never to
+`.claude/`), and never writes through a symlink.
 
 ## Patterns
 

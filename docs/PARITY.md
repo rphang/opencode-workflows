@@ -80,7 +80,7 @@ Install methods, env vars and the user-facing summary of DEGRADED/N/A items: `RE
 | P50 | `/workflows` lists running and completed runs with per-phase agent counts, token totals and per-phase elapsed time (agents outside every phase get a `(no phase)` group; a declared `meta.phases` entry that ended with 0 agents is hidden once the run finished); `/workflows <runId>` shows each agent's prompt and result | DEGRADED (text view; the interactive TUI tree and live agent activity are extensions, X10–X16; the agent detail has no recent tool calls or task list, and the prompt/result are shown as one clipped line; the full transcript is the child session, P74; the output is a session message the model also reads at its next wake, note 11) | `management.test.ts` "P50 …" ×7 |
 | P51 | Stop a whole run; stop a single agent (counts as failed → `null`) | FULL (`workflow_control` tool / command) | `management.test.ts` "P51 …" ×5 |
 | P52 | Save a run's script as a command: project `.opencode/workflows/` or personal `~/.config/opencode/workflows/`; refuse to write through symlinks | FULL | `management.test.ts` "P52 …" ×6 |
-| P53 | Saved workflows (project + personal; project wins on name clash; closest dir wins) run as `/<name>`; the rest of the line is handed to the model, which passes `args` as structured JSON when the workflow's description/`whenToUse` expects it (as Claude does), else as the string | FULL (the shaping is the model's, as in Claude Code; the prompt gives the raw line, `whenToUse` and the string fallback) | `doc-examples.test.ts` "P53 …" ×1<br>`management.test.ts` "P53 …" ×5 |
+| P53 | Saved workflows (project + personal; project wins on name clash; closest dir wins) run as `/<name>`, including scripts Claude Code saved in `.claude/workflows/` (read-only; `.opencode` wins a name clash; note 13); the rest of the line is handed to the model, which passes `args` as structured JSON when the workflow's description/`whenToUse` expects it (as Claude does), else as the string | FULL (the shaping is the model's, as in Claude Code; the prompt gives the raw line, `whenToUse` and the string fallback) | `doc-examples.test.ts` "P53 …" ×1<br>`management.test.ts` "P53 …" ×6 |
 | P54 | Bundled `/deep-research` workflow | FULL (plugin-specific hardening: a skeptic whose web tools fail returns `couldNotCheck` and abstains instead of refuting; researchers without web access reply `NO_WEB_ACCESS` and the run stops early with a setup hint when at least half do) | `doc-examples.test.ts` "P54 …" ×4<br>`management.test.ts` "P54 …" ×3 |
 | P55 | Large-workflow warning when > 25 agents scheduled (or the chosen size guideline's count, P70) | FULL (logged + in status; note 6) | `management.test.ts` "P55 …" ×2 |
 | P56 | Approval prompt showing phases before the run | DEGRADED (plugins cannot ask; rely on opencode permission rules for the `workflow` tool) | `management.test.ts` "P56 …" ×3 |
@@ -313,3 +313,12 @@ Review fixes (unit tests in `tests/unit/journal.test.ts` and `tests/unit/engine.
    instruction to relaunch: nemotron relaunched failed runs unasked in both candidates and in C0.
    Known gaps: the `<result>` itself is not clipped (a 114 KB result, about 50k tokens, was seen), and a
    refused `agent()` call leaves no record (X20).
+13. **P53 Claude Code `.claude/workflows/`**: scripts Claude Code saved also load, read-only.
+   Discovery order, first hit wins: every project `.opencode/workflows/` (closest first), then
+   every project `.claude/workflows/` (closest first, from the working directory up to the
+   repository root), then `~/.config/opencode/workflows/`, then `~/.claude/workflows/`
+   (`$CLAUDE_CONFIG_DIR/workflows/` if set), then the bundled ones. So an `.opencode` workflow wins
+   a name clash with a `.claude` one at the same level, and a project workflow still wins over a
+   personal one, as in Claude Code. `workflow_control save` only writes to the opencode directories.
+   Existing `.claude` directories are watched like the others, so a script Claude Code saves there shows up as
+   `/<name>` without a restart.

@@ -513,6 +513,11 @@ You can also write these files by hand. Every valid script in them becomes a `/<
 its `meta.whenToUse` shows in the command description and the `workflow` tool description. If two
 have the same name, the closest project directory wins, and project wins over personal.
 
+Workflows saved by Claude Code also load, read-only: `.claude/workflows/` in the project (every one
+from the working directory up to the repository root) and `~/.claude/workflows/`
+(`$CLAUDE_CONFIG_DIR/workflows/` if set). An `.opencode` workflow wins a name clash with a `.claude`
+one at the same level (project or personal), and `save` never writes into `.claude/`.
+
 ### Resume
 
 Each run has a transcript directory with `script.js`, `journal.jsonl` (one line per finished agent,

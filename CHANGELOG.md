@@ -8,6 +8,13 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Workflows that Claude Code saved now load as `/<name>` commands too, read-only: `.claude/workflows/`
+  in the project (from the working directory up to the repository root) and `~/.claude/workflows/`
+  (`$CLAUDE_CONFIG_DIR/workflows/` if set). An `.opencode` workflow wins a name clash at the same
+  level, and `save` never writes into `.claude/` (P53).
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
