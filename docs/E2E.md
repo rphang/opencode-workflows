@@ -1,6 +1,6 @@
 # Live end-to-end tests
 
-`tests/e2e/` drives the **real** opencode CLI (the pinned `@opencode/cli` 2.5.1 devDependency) against the plugin, with real model calls.
+`tests/e2e/` drives the **real** opencode CLI (the pinned `@opencode/cli` 2.6.4 devDependency) against the plugin, with real model calls.
 These tests are opt-in: they cost money (about $0.20 per full run) and take about 2 minutes.
 
 ```sh
@@ -29,6 +29,8 @@ set to enable the suites (`OPENAI_API_KEY=unused`).
   up to the home directory (or to the project root when the project is outside home), so a sandbox
   inside this repo would otherwise give the live models this repo's contributor `AGENTS.md`. With the
   home moved to `.sandbox`, the walk stops there. Never put an `AGENTS.md` in `.sandbox/` itself.
+  It sets `CLAUDE_CONFIG_DIR=.sandbox/e2e-claude` too, so the plugin never loads your own Claude
+  Code workflows from `~/.claude/workflows/` (P53).
 - **Project.** `createProject(name, files)` makes a fresh `git init` repo under
   `.sandbox/e2e-<name>-<ts>`. The plugin is loaded from
   `.opencode/plugins/workflows.js`, which contains one line:
@@ -188,6 +190,12 @@ agent failed with that error. The finished-run image therefore stays the 2.0.15 
 
 ### Desktop app (macOS)
 
+> **opencode 2.6 replaced this app.** The desktop app is now native and runs GUI plugins as
+> Psychoscript `plugin.toml` folders; the companion was ported (see `src/gui/`), but the port has not
+> been driven in the 2.6 app yet: no live check covers it beyond the server's `GET /api/plugin/gui`
+> answer (`commands.test.ts`). The recipe below is the one used for the 2.3 Electron app and its
+> `.cjs` bundle; the Chrome DevTools Protocol part does not apply to the native app.
+
 The `desktop-*.png` README images were taken in the macOS desktop app 2.3.0, driven over the Chrome
 DevTools Protocol with `playwright-core` (`connectOverCDP`), in a profile that shares nothing with
 your own:
@@ -241,7 +249,7 @@ scope switch wrapped its label and description side by side.
 | `saved.test.ts` | `.opencode/workflows/greet.js` runs by `name` with `args:"bob"`. `/e2e-greet alice` (the command API) runs it with `args` set to the rest of the line. The command list has `e2e-greet`, `workflows`, `workflow-authoring` and `deep-research`, and does not have a non-literal-meta file. `/workflows` lists both runs, and `/workflows <runId>` shows one run. | P53 P05 P11 P50 P54 |
 | `worktree.test.ts` | Two `isolation:'worktree'` agents run in `wf-<runId>-<i>` session locations. The clean one is removed and reports no `worktree`. The one that wrote `wt-proof.txt` is kept: its `agents/1.json.worktree` holds the file, the main checkout does not, and it appears in `git worktree list`. | P28 |
 | `stop.test.ts` | `workflow_control stop_agent` on a streaming agent: its `agent()` returns `null` (`log first=null`) and it is journaled `failed` / "stopped by user". The next agent starts; `workflow_control stop` then gives a notification with status `stopped` and a resume hint, the journal shows that agent as `stopped` (not failed), and both child sessions have outcome `interrupted`. | P51 P44 |
-| `commands.test.ts` | No model calls. `/workflow-authoring` and `/workflows` post synthetic text (API reference; "No workflow runs") without starting an assistant turn. With `OPENCODE_DISABLE_WORKFLOWS=1`, the plugin is active but registers no workflow commands. | P58 P50 P57 P54 |
+| `commands.test.ts` | No model calls. `/workflow-authoring` and `/workflows` post synthetic text (API reference; "No workflow runs") without starting an assistant turn. With `OPENCODE_DISABLE_WORKFLOWS=1`, the plugin is active but registers no workflow commands. With a built checkout (`npm run build`; skipped otherwise), a project lists the repo in its `opencode.json`: `GET /api/plugin` shows `features.gui`, `GET /api/plugin/gui?id=dynamic-workflows` answers with `dist/gui/plugin.toml`, and the server log has no GUI warning (`legacy Electron .cjs GUI bundle`, `ignoring invalid ./gui-experimental …`). | P58 P50 P57 P54 X28 (served manifest only) |
 | `steer.test.ts` | A second project plugin adds a 3-second `slow_step` tool. The child is told to call it four times; during the first call `/workflows msg <runId> 0 …` (through `POST /api/session/:id/command`) replies `#0 stepper sent`. The result is the steered answer, the child made fewer than 4 calls, its context holds the `<orchestrator-message>` before that answer, `agents/0.json` shows the message `delivered`, the journal has the `message` line and `steered:true`. Relaunching with `resumeFromRunId` runs agent 0 live (new session, original answer). A last case sends the message as the final step starts: it is either answered (that reply is the result) or refused (`finishing`/`finished`), and the child's last reply is always the result. | X01 X03 X06 P41 |
 | `results.test.ts` | Two cases. (1) Two agents, empty result: the notification has `<diagnostics>` with `workflow_control {action:"result", runId:"…"}`, and in a later turn the parent is asked to call `{"action":"result","runId":…,"agent":"beta"}`. The child prompts spell the markers out ("the word BETA, then a hyphen, then the number 5512") so the marker in an output can only come from the return value; the detail view prints the prompt. The test accepts either path and logs which one ran: with `agent`, the detail (`Agent #1 "beta" of run …` and `Return value (text, …)` then `BETA-5512`); without it, the list, whose `#1 "beta" completed … → BETA-5512` preview row must show the value. Observed with `opencode/space-bunny-free`: one run dropped `agent`, filled `agentIndex:0`, `offset:0` and `location:"project"` instead, and got the list (only the list path ran). A later run sent `agent:"beta"` and got the detail view with `BETA-5512`. The detail path is always covered by `tests/parity/results.test.ts`. (2) A partial failure, in natural language ("ultracode… tell me which regions were confirmed… Do not relaunch"): 2 of 4 agents fail at once (unknown `agentType`). The notification has `<agent-failures>2 of 4 agents returned no result`; the parent makes at most 3 `workflow_control` calls before the notification, reads no transcript file, relaunches nothing, and its reply names both failed regions. Passed live with the free parents `opencode/nemotron-3-ultra-free` (twice) and `opencode/space-bunny-free`: 0 `workflow_control` calls before the notification and 0 tool calls after it in every run, with the right reason given ("unknown agent type `no-such-agent`"). | X21 X20 P79 P77 |
 

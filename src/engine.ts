@@ -6,7 +6,9 @@
 //    preflighted and throws before any agent starts (P22). The agent-count cap applies, and the
 //    1001st call throws (P37). The call gets the next START index (the order agent() was called
 //    in, which is deterministic for resume) and a key from agentKey(). On resume the ReplayCursor
-//    is consulted first: a hit returns the cached value without running anything (P41). The budget
+//    is consulted first: a hit returns the cached value without running anything (P41), once its
+//    turn comes in the previous run's completion order (ReplayCursor.turn), so the script starts
+//    its later agents in the same order as before; finish() hands back what is still held. The budget
 //    hard ceiling applies next: once spent() >= total, agent() throws before starting (P34). Then
 //    the agent waits on the shared concurrency semaphore (P36) and runs through the AgentRunner.
 //    Outcome mapping: completed → value; stopped/failed → null (P23); schema_failed → throws
@@ -71,6 +73,10 @@ import {
 
 export const DEFAULT_MAX_AGENTS = 1000
 export const LARGE_WORKFLOW_AGENT_THRESHOLD = 25
+/** Projected token total above which the Large-workflow warning fires (P55). */
+export const LARGE_WORKFLOW_TOKEN_THRESHOLD = 1_500_000
+/** Finished agents needed before their mean usage is used to project the run's total (P55). */
+const LARGE_WORKFLOW_MIN_SAMPLES = 3
 export const MAX_CONCURRENT_ENV = "OPENCODE_WORKFLOW_MAX_CONCURRENT_AGENTS"
 const MAX_CONCURRENT_CEILING = 256
 const DEFAULT_SUMMARY_THROTTLE_MS = 500
@@ -324,6 +330,18 @@ function defaultLabel(prompt: string, index: number): string {
   const line = prompt.trim().split("\n")[0]?.trim() ?? ""
   if (!line) return `agent ${index + 1}`
   return line.length > 60 ? line.slice(0, 59) + "…" : line
+}
+
+function formatMillions(n: number): string {
+  return `${(Math.round(n / 100_000) / 10).toFixed(1)}M`
+}
+
+/**
+ * P55: the tokens an agent adds to the projection. Cache reads are left out: opencode's session
+ * totals sum every step's usage, so each step's re-read of the cached context would count again.
+ */
+function projectionTokens(u: TokenUsage): number {
+  return u.input + u.cacheWrite + u.output + u.reasoning
 }
 
 function budgetTokens(u: TokenUsage): number {
@@ -668,6 +686,8 @@ export class WorkflowRun {
     // Stop agents the script started but never awaited (or all of them, on stop/failure).
     this.sem.paused = false
     if (!this.controller.signal.aborted) this.controller.abort()
+    // Cached results still held for their turn (P41) are journaled for a later resume.
+    this.opts.resume?.close()
     this.cancelSummaryTimer()
     // Let the aborted agents record their final status and usage first, so the summary that
     // result() (the task notification) delivers is not stale. Bounded by finishGraceMs.
@@ -749,25 +769,30 @@ export class WorkflowRun {
     const label = opts.label ?? defaultLabel(prompt, index)
     if (phase !== undefined) this.addPhase(phase)
 
-    const cached = this.opts.resume?.take(index, key)
-    if (cached) {
+    const resume = this.opts.resume
+    const cached = resume?.take(index, key)
+    if (resume && cached) {
       this.nextIndex++
       const t = this.now()
       const record: AgentRecord = { index, key, label, phase, prompt, opts, status: "cached", usage: { ...cached.usage }, startedAt: t, endedAt: t }
       if (ctx.name) record.workflow = ctx.name
-      if (this.opts.resume?.sourceRunId) record.cachedFrom = this.opts.resume.sourceRunId
+      if (resume.sourceRunId) record.cachedFrom = resume.sourceRunId
       if (cached.sessionID) record.sessionID = cached.sessionID
       if (typeof cached.model === "string" && cached.model) record.model = cached.model
       record.result = cached.value === undefined ? null : cached.value
       this.records[index] = record
       this.afterSchedule()
       this.emitAgent(record)
-      // Re-journal so this run can itself be resumed.
-      const entry: JournalEntry = { ...cached }
-      this.io(() => this.opts.store.appendJournal(this.runId, entry))
       this.io(() => this.opts.store.writeAgentRecord(this.runId, { ...record }))
       this.markDirty()
-      return Promise.resolve(cached.value === undefined ? null : cached.value)
+      // The value comes back in the previous run's completion order (P41), and is re-journaled at
+      // that moment, so this run's journal keeps the order and the run can itself be resumed.
+      const value = cached.value === undefined ? null : cached.value
+      return resume.turn(index).then(() => {
+        const entry: JournalEntry = { ...cached }
+        this.io(() => this.opts.store.appendJournal(this.runId, entry))
+        return value
+      })
     }
 
     if (this.budgetTotal !== null) {
@@ -809,11 +834,47 @@ export class WorkflowRun {
   }
 
   private afterSchedule() {
+    if (this.largeWarned) return
     const n = this.records.length
     const threshold = this.opts.largeWorkflowThreshold ?? LARGE_WORKFLOW_AGENT_THRESHOLD
-    if (!this.largeWarned && n > threshold) {
+    if (n > threshold) {
       this.largeWarned = true
       this.warn(`Large workflow: more than ${threshold} agents scheduled; watch it with /workflows and stop it there if needed`)
+      return
+    }
+    this.checkProjectedTokens()
+  }
+
+  /**
+   * P55 token trigger: the run's projected token total passes 1.5M. Tokens here leave cache reads
+   * out (projectionTokens): opencode's session totals add every step's usage, so the cached context
+   * is counted again on each step and would trip the warning on small, ordinary runs. Once LARGE_WORKFLOW_MIN_SAMPLES agents have finished, each unfinished agent is
+   * projected at the mean of the finished ones (or its own usage so far, if higher); before that
+   * only the tokens already spent count. Cached agents cost nothing this run and are left out.
+   * Advisory and shared with the agent-count trigger: one warning per run at most.
+   */
+  private checkProjectedTokens() {
+    if (this.largeWarned) return
+    let finishedSum = 0
+    let finished = 0
+    const unfinished: number[] = []
+    for (const r of this.records) {
+      if (!r || r.status === "cached") continue
+      const t = projectionTokens(r.usage)
+      if (r.endedAt !== undefined) {
+        // An agent that ended without spending tokens (stopped before it started) is no sample.
+        finishedSum += t
+        if (t > 0) finished++
+      } else unfinished.push(t)
+    }
+    const mean = finished >= LARGE_WORKFLOW_MIN_SAMPLES ? finishedSum / finished : 0
+    let projected = finishedSum
+    for (const t of unfinished) projected += Math.max(t, mean)
+    if (projected > LARGE_WORKFLOW_TOKEN_THRESHOLD) {
+      this.largeWarned = true
+      this.warn(
+        `Large workflow: projected about ${formatMillions(projected)} tokens (over ${formatMillions(LARGE_WORKFLOW_TOKEN_THRESHOLD)}); watch it with /workflows and stop it there if needed`,
+      )
     }
   }
 
@@ -934,6 +995,7 @@ export class WorkflowRun {
     if (u.usage) {
       a.attemptUsage = { ...ZERO_USAGE, ...u.usage }
       record.usage = addUsage(a.prior, a.attemptUsage)
+      this.checkProjectedTokens()
     }
     // Runner notes (P26 effort ignored) and a kept worktree (P28) belong on the record/status view.
     if (Array.isArray(u.warnings)) record.warnings = u.warnings.map(String)
@@ -960,6 +1022,7 @@ export class WorkflowRun {
     record.usage = { ...ZERO_USAGE, ...outcome.usage }
     if (outcome.sessionID) record.sessionID = outcome.sessionID
     record.endedAt = this.now()
+    this.checkProjectedTokens()
 
     let entry: JournalEntry
     let value: Json = null

@@ -112,6 +112,28 @@ describe("model.ts", () => {
     expect(r.warnings.join("\n")).toContain("nosuchmodel")
   })
 
+  test("P27 the agent definition's model sits between opts.model and the parent's model", async () => {
+    const { ctx, calls } = createFakeCtx()
+    const parentModel = { providerID: "openai", id: "gpt-5.4-mini", variant: "default" }
+    const agentModel = { providerID: "anthropic", id: "claude-haiku-4-5" }
+    expect(await resolveChildModel(ctx as any, { parentModel, agentModel })).toEqual({ model: agentModel, warnings: [] })
+    expect(await resolveChildModel(ctx as any, { parentModel, agentModel, requested: "openai/gpt-5" })).toEqual({
+      model: { providerID: "openai", id: "gpt-5" },
+      warnings: [],
+    })
+    expect(calls.modelList).toBe(0)
+    // An unknown opts.model falls back to the agent's model, not the parent's.
+    const unknown = await resolveChildModel(ctx as any, { parentModel, agentModel, requested: "nosuchmodel" })
+    expect(unknown.model).toEqual(agentModel)
+    expect(unknown.warnings.join("\n")).toMatch(/nosuchmodel.*agent's model/)
+    // Effort maps onto the agent's model; it replaces a variant the agent definition set.
+    const effort = await resolveChildModel(ctx as any, { parentModel, agentModel: { ...agentModel, variant: "high" }, effort: "max" })
+    expect(effort.model).toEqual({ ...agentModel, variant: "max" })
+    // A bare alias prefers the agent model's provider.
+    const alias = await resolveChildModel(ctx as any, { parentModel, agentModel, requested: "claude-haiku" })
+    expect(alias.model).toEqual({ providerID: "anthropic", id: "claude-haiku-4-5" })
+  })
+
   test("P26 effort maps to a variant the model lists", async () => {
     const { ctx } = createFakeCtx()
     const parentModel = { providerID: "openai", id: "gpt-5.4-mini", variant: "default" }
@@ -365,13 +387,15 @@ describe("createOpencodeRunner", () => {
     expect(fake.calls.create[0].title).toBe("[wf:run1] Review the file")
   })
 
-  test("P60/P61/P63 permissions: parent rules copied, then question, workflow and workflow_submit denied", async () => {
+  test("P60/P61/P63/X33 permissions: parent rules copied, then question, cross-session tools, workflow and workflow_submit denied", async () => {
     const parentRules = [{ action: "edit", resource: "*", effect: "deny" }]
     const { fake, runner } = setup({ parent: { permissions: parentRules } })
     await runner.run(req("x").request)
     expect(fake.calls.create[0].permissions).toEqual([
       ...parentRules,
       { action: "question", resource: "*", effect: "deny" },
+      { action: "opencode_session_create", resource: "*", effect: "deny" },
+      { action: "opencode_session_prompt", resource: "*", effect: "deny" },
       { action: "workflow", resource: "*", effect: "deny" },
       { action: "workflow_submit", resource: "*", effect: "deny" },
     ])
@@ -381,7 +405,14 @@ describe("createOpencodeRunner", () => {
     const { fake, runner } = setup({}, { deniedTools: ["workflow", "workflow_control"] })
     await runner.run(req("x").request)
     const actions = fake.calls.create[0].permissions.map((r: any) => `${r.action}:${r.effect}`)
-    expect(actions).toEqual(["question:deny", "workflow:deny", "workflow_control:deny", "workflow_submit:deny"])
+    expect(actions).toEqual([
+      "question:deny",
+      "opencode_session_create:deny",
+      "opencode_session_prompt:deny",
+      "workflow:deny",
+      "workflow_control:deny",
+      "workflow_submit:deny",
+    ])
   })
 
   test("P27 agentType selects the child agent", async () => {
@@ -722,6 +753,47 @@ describe("createOpencodeRunner", () => {
 })
 
 // ---------------------------------------------------------------------------------------------
+
+describe("a child session deleted mid-run (opencode 2.6 SessionNotFoundError)", () => {
+  const notFound = (sessionID: string) =>
+    Object.assign(new Error(`Session not found: ${sessionID}`), { _tag: "SessionNotFoundError", sessionID })
+
+  test("the agent fails with a clear, non-retryable reason when the child's session is gone", async () => {
+    const { fake, runner } = setup({ respond: () => ({ text: "done" }) })
+    const deleted = new Set<string>()
+    const session = fake.ctx.session as any
+    for (const method of ["get", "context"] as const) {
+      const original = session[method].bind(session)
+      session[method] = async (input: { sessionID: string }) => {
+        if (deleted.has(input.sessionID)) throw notFound(input.sessionID)
+        return original(input)
+      }
+    }
+    const originalPrompt = session.prompt.bind(session)
+    session.prompt = async (input: { sessionID: string; text: string }) => {
+      const r = await originalPrompt(input)
+      deleted.add(input.sessionID) // the user deletes the child while it runs
+      return r
+    }
+    const out = await runner.run(req("x").request)
+    expect(out).toMatchObject({ status: "failed", retryable: false, sessionID: fake.children()[0].info.id })
+    if (out.status !== "failed") return
+    expect(out.error).toBe(`agent session ${fake.children()[0].info.id} was deleted while the agent ran`)
+  })
+
+  test("a SessionNotFoundError for another session stays a plain error", async () => {
+    const { fake, runner } = setup({ respond: () => ({ text: "done" }) })
+    const session = fake.ctx.session as any
+    session.context = async () => {
+      throw notFound("ses_other")
+    }
+    const out = await runner.run(req("x").request)
+    expect(out.status).toBe("failed")
+    if (out.status !== "failed") return
+    expect(out.retryable).toBeUndefined()
+    expect(out.error).toBe("Session not found: ses_other")
+  })
+})
 
 describe("X18 the agent's resolved model", () => {
   test("X18 formatModelRef: provider/model#variant, variant only when set (opencode's \"default\" is no variant)", () => {

@@ -1,11 +1,13 @@
 // Pure logic of the desktop app companion (X28–X30): what the composer pill, the side panel tree and
-// the finish notice show, computed from the shared client state (src/client/tree.ts). No Solid, no
-// DOM and no host calls: src/gui/window.tsx and src/gui/panel.tsx render these values and call the
-// host, and tests/parity/gui.test.ts checks them without a renderer.
+// the finish notice show, computed from the shared client state (src/client/tree.ts), and the adapters
+// between the host's server API and the shared resync driver. No host calls and no host modules:
+// src/gui/window.ts and src/gui/panel.ts call the host and build its nodes, and
+// tests/parity/gui.test.ts checks this module without a host.
 
-import type { ComposerPillTone, IconName, NotifyOptions, ToastOptions } from "@opencode/plugin/gui"
-import { formatDuration, formatTokens, activityText } from "../plugin/format.ts"
+import type { RpcEvent } from "../client/sync.ts"
 import type { FinishedEvent, RunView } from "../plugin/live.ts"
+import { RPC_ID } from "../plugin/rpc-def.ts"
+import { activityText, formatDuration, formatTokens } from "../plugin/units.ts"
 import {
   actionFor,
   finishMessage,
@@ -21,10 +23,17 @@ import {
   type SessionLike,
   type TreeStore,
 } from "../client/tree.ts"
-import en from "./i18n/en.ts"
+import en from "./locales/en.json"
+import type { IconName, NotifySpec, ServerResponse, ToastSpec, Tone } from "./port.ts"
+
+/** The GUI plugin's id (plugin.toml `id`): it prefixes the command (`dynamic-workflows.tree`) and the panel key. */
+export const PLUGIN_ID = "dynamic-workflows"
 
 /** The panel's id; its host key is `${plugin id}:tree`. */
 export const PANEL_ID = "tree"
+
+/** The plugin's own icons (`icons/<name>.svg` in the plugin folder, named by file name). */
+export const OWN_ICONS = { running: "running", steer: "steer" } as const
 
 export function panelKey(pluginID: string): string {
   return `${pluginID}:${PANEL_ID}`
@@ -42,6 +51,69 @@ export function translator(messages: Readonly<Record<string, string>> = en): Tra
     if (template === undefined) return key
     return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name: string) => (params && name in params ? String(params[name]) : m))
   }
+}
+
+// ---- the server: RPC answers and events ----------------------------------------------------------
+
+/** The prefix of the server plugin's RPC events on the server's event stream (`rpc.<id>.<name>`). */
+export const RPC_EVENT_PREFIX = `rpc.${RPC_ID}.`
+
+/** An RPC failure as the resync driver classifies it (listErrorKind reads `type` and `message`). */
+export function rpcError(type: string, message: string): Error & { type: string } {
+  return Object.assign(new Error(message), { type })
+}
+
+function isObject(v: unknown): v is Record<string, any> {
+  return !!v && typeof v === "object"
+}
+
+/**
+ * The output of an RPC call (`Server.RpcAsync` → `POST /api/rpc/<id>/<method>` → `{output}`), or a
+ * thrown rpcError: the server's `{type, message}` (400 `rpc.unavailable` while the plugin is not
+ * loaded in that Location), or the transport's error. Reads `{data: {output}}` too, as opencode's own
+ * goal plugin does.
+ */
+export function rpcOutput(res: ServerResponse | null | undefined): unknown {
+  if (!res) throw rpcError("rpc.error", "no server answered")
+  const json = res.json
+  if (res.ok) {
+    if (isObject(json) && "output" in json) return json.output
+    if (isObject(json) && isObject(json.data) && "output" in json.data) return json.data.output
+    throw rpcError("rpc.invalid_output", "the RPC answer has no output")
+  }
+  const err = isObject(json) ? (isObject(json.error) ? json.error : isObject(json.data) && "type" in json.data ? json.data : json) : {}
+  const type = typeof err.type === "string" ? err.type : "rpc.error"
+  const message =
+    typeof err.message === "string" && err.message ? err.message : res.error || res.text || (res.status ? `HTTP ${res.status}` : "no answer")
+  throw rpcError(type, message)
+}
+
+/** `delta` or `finished` for one of our RPC events (`rpc.dynamic-workflows.delta`), else null. */
+export function rpcEventName(type: string): "delta" | "finished" | null {
+  if (!type.startsWith(RPC_EVENT_PREFIX)) return null
+  const name = type.slice(RPC_EVENT_PREFIX.length)
+  return name === "delta" || name === "finished" ? name : null
+}
+
+/**
+ * A server event as the resync driver takes it: the payload and its Location. The host may hand over
+ * the payload itself or the stream's `{location, data}` envelope (opencode's goal plugin unwraps both),
+ * and may name the directory on the event.
+ */
+export function toRpcEvent(e: { data?: unknown; directory?: string }): RpcEvent {
+  const raw = e.data
+  const envelope = isObject(raw) && "data" in raw && !("seq" in raw) && !("runId" in raw) ? raw : undefined
+  const data = envelope ? envelope.data : raw
+  const dir =
+    (typeof e.directory === "string" && e.directory) ||
+    (isObject(envelope?.location) && typeof envelope.location.directory === "string" ? envelope.location.directory : undefined)
+  return dir ? { location: { directory: dir }, data } : { data }
+}
+
+/** A session as `GET /api/session/<id>` answers it (`{data: …}` or the session itself), for sessionTarget. */
+export function sessionData(json: unknown): SessionLike | undefined {
+  const info = isObject(json) && isObject(json.data) ? json.data : json
+  return isObject(info) && typeof info.id === "string" ? (info as SessionLike) : undefined
 }
 
 // ---- targets and the per-Location syncs ----------------------------------------------------------
@@ -107,18 +179,18 @@ export interface PillRow {
   label: string
   detail: string
   icon: IconName
-  tone?: ComposerPillTone
+  tone?: Tone
 }
 
 export interface PillView {
   label: string
   title: string
   icon: IconName
-  tone?: ComposerPillTone
+  tone?: Tone
   rows: PillRow[]
 }
 
-function runTone(tree: TreeStore, r: RunView): ComposerPillTone | undefined {
+function runTone(tree: TreeStore, r: RunView): Tone | undefined {
   if (r.error || tree.agentsOf(r.runId).some((a) => a.status === "failed")) return "danger"
   if (r.status === "paused" || (r.warnings ?? 0) > 0) return "warning"
   return undefined
@@ -146,7 +218,7 @@ export function pillView(
   tree: TreeStore,
   sessionID: string | null | undefined,
   t: Translate = translator(),
-  /** The plugin's declared icons (opencode 2.4+): `running` animates a running run's row. */
+  /** The plugin's own icons: `running` animates a running run's row. */
   icons: { running?: IconName } = {},
 ): PillView | undefined {
   if (!sessionID) return undefined
@@ -195,8 +267,8 @@ const BUTTON_ICON: Record<ButtonID, IconName> = {
   resume: "refresh",
   stop: "stop",
   message: "speech-bubble",
-  // Fallback only: the panel passes the plugin's declared steer icon (src/gui/icons.ts), since
-  // opencode 2.4 removed `outline-steer` from the app's catalog.
+  // Fallback only: the panel passes the plugin's own steer icon (src/gui/icons/steer.svg), the artwork
+  // of the catalog's former `outline-steer`.
   urgent: "enter",
 }
 
@@ -319,12 +391,12 @@ export function panelLine(sync: { available: boolean; status: string } | undefin
 // ---- toasts --------------------------------------------------------------------------------------
 
 /** The host toast for an action's info message (a row action that does not apply). */
-export function actionToast(a: Extract<Action, { type: "toast" }>): ToastOptions {
+export function actionToast(a: Extract<Action, { type: "toast" }>): ToastSpec {
   return { title: a.message, variant: "default", icon: a.variant === "warning" ? "warning" : "info" }
 }
 
 /** The host toast for a `control` answer ({ok, message}). */
-export function controlToast(res: unknown, t: Translate = translator()): ToastOptions {
+export function controlToast(res: unknown, t: Translate = translator()): ToastSpec {
   const r = (res && typeof res === "object" ? res : {}) as { ok?: unknown; message?: unknown }
   return {
     title: t("control.title"),
@@ -336,15 +408,15 @@ export function controlToast(res: unknown, t: Translate = translator()): ToastOp
 // ---- finish notice (X30) -------------------------------------------------------------------------
 
 export interface NotifyPlan {
-  notify: NotifyOptions & { session: { server: string; id: string }; id: string }
-  toast: ToastOptions
+  notify: NotifySpec
+  toast: ToastSpec
 }
 
 /**
  * The notice for a finished run: a system notification (the user's Agent or Errors notification
- * settings), opening the run's parent session on click and sent at most once across the app's windows
- * (`id`), plus the toast to show instead when it was not shown. Null unless the parent session is
- * open in a tab on that server.
+ * settings; the host shows it only while the window is not in front), opening the run's parent session
+ * on click and sent at most once across the app's windows (`id`), plus the toast a focused window shows
+ * instead. Null unless the parent session is open in a tab on that server.
  */
 export function notifyPlan(
   e: Pick<FinishedEvent, "runId" | "parentSessionID" | "workflowName" | "status" | "agents" | "tokens" | "cost" | "durationMs">,
@@ -363,21 +435,22 @@ export function notifyPlan(
   })
   return {
     notify: {
+      id: `${PLUGIN_ID}:${serverID}:${e.runId}`,
       title: m.title,
-      message: m.message,
+      body: m.message,
       variant: e.status === "failed" ? "error" : "default",
-      session: { server: serverID, id: parent },
-      id: `dynamic-workflows:${serverID}:${e.runId}`,
+      sessionId: parent,
+      server: serverID,
     },
     toast: { title: m.title, description: m.message, variant: e.status === "completed" ? "success" : e.status === "failed" ? "error" : "default" },
   }
 }
 
 /**
- * Whether a window toasts a finish after `attention.notify` answered: only when no system notification
- * was shown (a window has focus, the user turned it off, or another window sent it first), and only in
- * the focused window or one showing that session, so a toast is not repeated in every window.
+ * Whether a window toasts a finish. The host shows the system notification only while the window is
+ * not in front and does not say whether it did, so the focused window toasts (at most one window has
+ * focus) and the others leave it to the notification.
  */
-export function shouldToast(result: { notification: boolean; sound?: boolean }, where: { showsSession: boolean; focused: boolean }): boolean {
-  return !result.notification && (where.showsSession || where.focused)
+export function shouldToast(where: { focused: boolean }): boolean {
+  return where.focused
 }

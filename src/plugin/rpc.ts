@@ -13,7 +13,7 @@
 import type { WorkflowEvent } from "../engine.ts"
 import type { Json } from "../types.ts"
 import { ActivityTap } from "./activity.ts"
-import type { LiveActivity } from "./format.ts"
+import type { LiveActivity } from "./units.ts"
 import type { RunSnapshot, UserControlInput, WorkflowHost } from "./host.ts"
 import { buildAgentView, buildRunView, finishedEvent, LiveBus, toJson, type AgentView, type RunView } from "./live.ts"
 import { definition } from "./rpc-def.ts"

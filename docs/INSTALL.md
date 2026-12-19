@@ -3,7 +3,8 @@
 This page covers every install method in detail. For the short version, see the
 [README](../README.md#install).
 
-Requirements: **opencode 2.4 or a later 2.x release** (tested on 2.4.3 and 2.5.1; use the 0.3.x releases on 2.3.x, the 0.2.x releases on 2.0.15). opencode installs npm
+Requirements: **opencode 2.4 or a later 2.x release** (tested on 2.4.3, 2.5.1 and 2.6.4; the desktop
+app part needs 2.6; use the 0.3.x releases on 2.3.x, the 0.2.x releases on 2.0.15). opencode installs npm
 plugins itself, so you don't need Node, Bun or npm for the npm install. `git` is needed only for
 `isolation: 'worktree'` agents.
 
@@ -67,10 +68,10 @@ If you prefer a project-only install, put the same `plugins` entry in `<project>
 ### Pinning a version
 
 ```sh
-opencode plugin add @rphang/opencode-workflows@0.5.0
+opencode plugin add @rphang/opencode-workflows@0.6.0
 ```
 
-or `"plugins": ["@rphang/opencode-workflows@0.5.0"]`. A pinned spec is never flagged as outdated. To
+or `"plugins": ["@rphang/opencode-workflows@0.6.0"]`. A pinned spec is never flagged as outdated. To
 upgrade, change the version.
 
 ### Plugin options
@@ -125,7 +126,7 @@ in `.opencode/workflows/` and `~/.config/opencode/workflows/`.
 - `opencode plugin list` should list `@rphang/opencode-workflows` (plugin id `dynamic-workflows`) as
   active.
 - With `opencode serve`, `GET /api/plugin` shows
-  `{"id":"dynamic-workflows","source":{"type":"package","target":"@rphang/opencode-workflows","version":"0.5.0"},"state":{"status":"active"}}`,
+  `{"id":"dynamic-workflows","source":{"type":"package","target":"@rphang/opencode-workflows","version":"0.6.0"},"state":{"status":"active"}}`,
   and `GET /api/command` lists `workflows`, `workflow-authoring` and `deep-research`.
 
 ## From source
@@ -181,7 +182,9 @@ worktree reason explained above.
 A plain absolute directory path works too. Point at the **repo directory** and **run `npm run build`
 first** (and again after every change): since opencode 2.3.0 a directory whose `package.json` has a
 `name` and `exports` resolves through them, exactly like the published package, so it loads
-`dist/index.js` and `dist/tui.js`. An unbuilt checkout loads nothing, without an error. To run
+`dist/index.js`, `dist/tui.js` and `dist/gui/plugin.toml`. An unbuilt checkout loads nothing: on
+opencode 2.4 and 2.5 without an error; on 2.6 the plugin is listed but does nothing, and the server log
+says `ignoring invalid ./gui-experimental export` (the declared GUI file is missing). To run
 `src/` without a build, use the loader file above pointing at `src/index.ts` (server part only).
 A file path such as `.../src/index.ts` fails with `configured plugin path must be a directory`.
 This form accepts options: `{ "package": "file:///absolute/path/to/opencode-workflows", "options": { ... } }`.
@@ -203,16 +206,34 @@ TUI provides its own copies at runtime, so the package has no new dependencies.
 
 ### The desktop app part (experimental)
 
-The desktop app resolves a plugin's GUI entry the same way (`Host.resolve` → `gui`: the
-`./gui-experimental` export, or `gui-experimental.cjs` at the root of a directory without `exports`),
-and loads it for every plugin listed in `plugins`. opencode marks this plugin API as experimental:
+Since opencode 2.6 the desktop app is a native app that runs GUI plugins as **Psychoscript plugin
+folders**: a `plugin.toml` manifest plus CommonJS JavaScript, run in the app's own script VM. The
+package's `./gui-experimental` export points at that manifest, `dist/gui/plugin.toml`; the folder also
+holds `init.js` (one CommonJS ES2021 file, the shared client logic bundled in, only the app's
+`@opencode/plugin` and `@opencode/ui` modules required), `locales/en.json` and `icons/`. opencode
+marks this plugin API as experimental.
 
 | Install | GUI entry | Pill, tree panel, finish notice |
 |---|---|---|
-| npm package (`plugins` entry or `opencode plugin add`) | `exports["./gui-experimental"]` → `dist/gui-experimental.cjs`, one CommonJS file | yes (the same bundle as the directory entry) |
-| Directory entry (`file:///…/opencode-workflows`) | the same export (build first) | yes (pill and tree live-verified on desktop 2.3.0) |
+| npm package (`plugins` entry or `opencode plugin add`) | `exports["./gui-experimental"]` → `dist/gui/plugin.toml` | yes, desktop 2.6+ |
+| Directory entry (`file:///…/opencode-workflows`) | the same export (build first) | yes, desktop 2.6+ |
 | Loader file (`plugins/workflows.js`) | none | no |
 
-`dist/gui-experimental.cjs` is built with opencode's Vite preset (`@opencode/plugin/gui/vite`) and
-requires only modules the app provides (`solid-js`, `solid-js/web`, `@opencode/plugin/gui`); the
-shared client logic is bundled in.
+What to know:
+
+- **Desktop 2.6 or later only.** The manifest targets plugin contract 1.21 (opencode 2.6.0). opencode
+  2.5 and earlier (the Electron app) only load a `.cjs` bundle and ignore a `plugin.toml`, so on those
+  versions the desktop app shows no pill or panel; use the plugin's 0.5.x releases there. 2.6 in turn
+  ignores the old `.cjs` bundle and logs `legacy Electron .cjs GUI bundle is no longer supported`.
+  Desktop 2.6 updates itself, so this matters only if you turned updates off.
+- **The native desktop app and its own local server only.** The app reads GUI plugins from its local
+  sidecar server (`GET /api/plugin`, then `GET /api/plugin/gui?id=dynamic-workflows`) and loads the
+  folder from disk, for plugins configured globally or in a project folder that is open. It never loads
+  GUI plugins from a remote server, and the web UI (`opencode serve` in a browser) has none.
+- **Trust prompt.** A package plugin's GUI gets only the capabilities its manifest declares, after you
+  allow it: the app asks once, listing `server-write` (needed to call the server plugin's
+  `dynamic-workflows` RPC). The answer is tied to a hash of the plugin's files, so the app asks again
+  after each release of the plugin.
+- Not verified on the desktop app yet: the bundle is checked by the tests (ES2021 parse, the manifest
+  against the host's schema, `Host.resolve` → `{format: "psychoscript"}`, a run in a sandbox without
+  node globals) and the server's `GET /api/plugin/gui` answer, but not in the app's own script VM.

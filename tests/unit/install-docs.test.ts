@@ -6,11 +6,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
+import { runInNewContext } from "node:vm"
+import { parse as parseJs } from "acorn"
+import Ajv from "ajv"
 import { Host } from "@opencode/plugin/host"
-// Imported up front: on Bun 1.4, loading Vite AFTER a Bun.build with the opentui plugin (the TUI build
-// test below) throws while Vite's bundled follow-redirects defines its error classes.
-import { buildGui, GUI_PROVIDED } from "../../scripts/build-gui.ts"
+import { buildGui, GUI_ENTRY, GUI_PROVIDED, guiAssets, manifestText } from "../../scripts/build-gui.ts"
 
 const ROOT = resolve(import.meta.dir, "..", "..")
 
@@ -24,6 +25,16 @@ function walk(dir: string): string[] {
   return out
 }
 
+/**
+ * Host.resolve's GUI entry as a path: a URL string on opencode 2.4/2.5, `{format, manifest | file}`
+ * on 2.6 (`psychoscript` for a plugin.toml, `legacy-cjs` for an Electron bundle).
+ */
+function guiPath(gui: unknown): string | undefined {
+  if (gui === undefined) return undefined
+  const url = typeof gui === "string" ? gui : String((gui as { manifest?: string; file?: string }).manifest ?? (gui as { file?: string }).file)
+  return (url.startsWith("file:") ? fileURLToPath(url) : url).replaceAll("\\", "/")
+}
+
 describe("plugin directory install", () => {
   // opencode 2.3+ resolves a directory whose package.json has `name` and `exports` through them, like
   // the published package: `plugins: ["file:///<repo>"]` loads dist/, so a checkout must be built.
@@ -34,32 +45,44 @@ describe("plugin directory install", () => {
       mkdirSync(join(dir, "dist"))
       writeFileSync(join(dir, "dist", "index.js"), "export default {}\n")
       writeFileSync(join(dir, "dist", "tui.js"), "export default {}\n")
-      writeFileSync(join(dir, "dist", "gui-experimental.cjs"), "module.exports = {}\n")
+      mkdirSync(join(dir, "dist", "gui"))
+      writeFileSync(join(dir, "dist", "gui", "plugin.toml"), 'id = "dynamic-workflows"\n')
     }
     return dir
   }
 
-  test("a built checkout resolves through package.json exports to dist/index.js, dist/tui.js and dist/gui-experimental.cjs", async () => {
+  test("a built checkout resolves through package.json exports to dist/index.js, dist/tui.js and the GUI plugin's dist/gui/plugin.toml", async () => {
     const dir = await checkoutCopy(true)
     try {
-      const entries = Host.resolve({ directory: dir } as never)
+      const entries = Host.resolve({ directory: dir } as never) as { server?: string; tui?: string; gui?: unknown; guiError?: string }
       expect(String(entries.server).replaceAll("\\", "/")).toMatch(/\/dist\/index\.js$/)
       expect(String(entries.tui).replaceAll("\\", "/")).toMatch(/\/dist\/tui\.js$/)
-      expect(String(entries.gui).replaceAll("\\", "/")).toMatch(/\/dist\/gui-experimental\.cjs$/)
+      expect(guiPath(entries.gui)).toMatch(/\/dist\/gui\/plugin\.toml$/)
+      // opencode 2.6+: a Psychoscript plugin, not the legacy Electron bundle it ignores.
+      if (typeof entries.gui === "object") expect(entries.gui).toMatchObject({ format: "psychoscript" })
+      expect(entries.guiError).toBeUndefined()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
-  })
+    // Host.resolve is sync but cold module loading under a loaded machine has taken > 5 s (CI and local).
+  }, 60_000)
 
-  test("an unbuilt checkout resolves no entry (hence: npm run build first, documented in INSTALL.md)", async () => {
+  test("an unbuilt checkout resolves no entry (hence: npm run build first, documented in INSTALL.md); opencode 2.6 reports the missing GUI as an error", async () => {
     const dir = await checkoutCopy(false)
     try {
-      expect(Host.resolve({ directory: dir } as never).server).toBeUndefined()
-      expect(readFileSync(join(ROOT, "docs", "INSTALL.md"), "utf8")).toMatch(/npm run build/)
+      const entries = Host.resolve({ directory: dir } as never) as { server?: string; gui?: unknown; guiError?: string }
+      expect(entries.server).toBeUndefined()
+      expect(entries.gui).toBeUndefined()
+      // The export is declared but its file is missing: 2.6 sets guiError, so the plugin is listed (a
+      // warning, no "entrypoint not found" error) and does nothing.
+      if ("guiError" in entries) expect(String(entries.guiError)).not.toBe("")
+      const install = readFileSync(join(ROOT, "docs", "INSTALL.md"), "utf8")
+      expect(install).toMatch(/npm run build/)
+      expect(install).toMatch(/ignoring invalid \.\/gui-experimental export/)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
-  })
+   }, 60_000)
 })
 
 describe("TUI entry (live progress tree, X14)", () => {
@@ -106,9 +129,15 @@ describe("TUI entry (live progress tree, X14)", () => {
 })
 
 describe("GUI entry (desktop app companion, X28–X30)", () => {
-  const GUI_ONLY = /from ["'](@opencode\/plugin\/gui|solid-js\/web|\.\.?\/(\.\.\/)*gui\/)/
+  const GUI_ONLY = /from ["'](@opencode\/plugin\/gui|@opencode\/ui|\.\.?\/(\.\.\/)*gui\/)|require\(["']@opencode\/(plugin|ui)["']\)/
+  const guiDir = join(ROOT, "src", "gui")
+  const guiFiles = () => walk(guiDir)
+  /** A source without its comments (they may name what the code must not use). */
+  const code = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1")
+  const schema = () => JSON.parse(readFileSync(join(ROOT, "node_modules", "@opencode", "plugin", "gui-experimental", "plugin.schema.json"), "utf8"))
+  const pkg = () => JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string; exports: Record<string, unknown>; scripts: Record<string, string> }
 
-  test("only src/gui imports the GUI SDK, solid-js/web or src/gui; the server entry never mentions the GUI", () => {
+  test("only src/gui imports the GUI host modules or src/gui; the server entry never mentions the GUI", () => {
     const offenders = walk(join(ROOT, "src"))
       .filter((f) => !/[\\/]gui[\\/]/.test(f))
       .filter((f) => GUI_ONLY.test(readFileSync(f, "utf8")))
@@ -116,71 +145,140 @@ describe("GUI entry (desktop app companion, X28–X30)", () => {
     expect(readFileSync(join(ROOT, "src", "index.ts"), "utf8")).not.toMatch(/gui/i)
   })
 
-  test("src/gui never imports the TUI or opentui, its pure model imports no Solid, and every .tsx uses Solid's DOM JSX", () => {
-    const files = walk(join(ROOT, "src", "gui"))
-    expect(files.length).toBeGreaterThan(3)
-    expect(files.filter((f) => /from ["'](@opentui\/|@opencode\/plugin\/tui|\.\.?\/(\.\.\/)*tui\/)/.test(readFileSync(f, "utf8")))).toEqual([])
-    const model = readFileSync(join(ROOT, "src", "gui", "model.ts"), "utf8")
-    expect(model).not.toMatch(/from ["']solid-js/)
-    expect(model).not.toMatch(/^import (?!type)[^\n]*from ["']@opencode\//m)
-    // The root tsconfig defaults JSX to @opentui/solid (the TUI); the GUI files say otherwise.
-    for (const f of files.filter((f) => f.endsWith(".tsx"))) expect(readFileSync(f, "utf8").startsWith("/** @jsxImportSource solid-js */")).toBe(true)
+  test("src/gui: only init.ts loads the host modules (`@opencode/plugin`, `@opencode/ui`); the rest imports relative modules only, never the TUI, Solid or opentui", () => {
+    const files = guiFiles()
+    expect(files.map((f) => f.slice(guiDir.length + 1)).sort()).toEqual(["init.ts", "model.ts", "panel.ts", "port.ts", "window.ts"])
+    for (const f of files) {
+      const src = code(f)
+      const specifiers = [...src.matchAll(/(?:from|require\()\s*["']([^"']+)["']/g)].map((m) => m[1]!)
+      expect(specifiers.filter((x) => /(^|\/)tui\/|solid-js|@opentui\//.test(x))).toEqual([])
+      const external = specifiers.filter((x) => !x.startsWith("."))
+      if (f.endsWith("init.ts")) expect(external.sort()).toEqual([...GUI_PROVIDED].sort())
+      else expect(external).toEqual([])
+    }
+    expect(join(ROOT, GUI_ENTRY)).toBe(join(guiDir, "init.ts"))
   })
 
-  test("the build's provided-module list is the preset's (@opencode/plugin/gui/vite)", async () => {
-    const file = join(ROOT, "node_modules", "@opencode", "plugin", "dist", "gui", "modules.js")
-    const preset = (await import(pathToFileURL(file).href)) as { pluginSharedModules: string[]; pluginWindowModules: string[] }
-    expect([...GUI_PROVIDED].sort()).toEqual([...preset.pluginSharedModules, ...preset.pluginWindowModules].sort())
+  test("the companion targets contract 1.21 (opencode 2.6.0): no 1.22-only API, and `server-write` (not `server-rpc`, unknown before 1.22) for the RPC", () => {
+    for (const f of guiFiles()) {
+      expect(code(f)).not.toMatch(/\bui\.(tree|progressBar|collapsible|table|chart|tabs|slider)\b|\ballServers\b|\bSetOwner\b|\bAddMentionProvider\b|"server-rpc"|composer\.add|session\.row/)
+    }
+    const manifest = Bun.TOML.parse(readFileSync(join(guiDir, "plugin.toml"), "utf8")) as Record<string, unknown>
+    expect(manifest).toMatchObject({ id: "dynamic-workflows", contract: "1.21", entry: "init.js", capabilities: ["server-write"] })
   })
 
-  test("dist/gui-experimental.cjs build: one CommonJS file, app modules external, no opentui or bundled Solid; ./gui-experimental resolves to it; it evaluates as the app does", async () => {
+  test("the locale catalog has every message key the companion asks for, each a string", () => {
+    const en = JSON.parse(readFileSync(join(guiDir, "locales", "en.json"), "utf8")) as Record<string, unknown>
+    expect(Object.values(en).every((v) => typeof v === "string")).toBe(true)
+    const used = new Set<string>()
+    for (const f of guiFiles()) for (const m of readFileSync(f, "utf8").matchAll(/\bt\(\s*"([a-zA-Z.]+)"/g)) used.add(m[1]!)
+    expect(used.size).toBeGreaterThan(10)
+    expect([...used].filter((k) => !(k in en))).toEqual([])
+  })
+
+  test("the package exports ./gui-experimental as the built plugin.toml (opencode 2.6 loads only a Psychoscript manifest) and typechecks the GUI program", () => {
+    expect(pkg().exports["./gui-experimental"]).toBe("./dist/gui/plugin.toml")
+    expect(pkg().scripts.typecheck).toBe("tsc --noEmit && tsc -p src/gui")
+    expect(readFileSync(join(ROOT, ".github", "workflows", "ci.yml"), "utf8")).toContain("npm run typecheck")
+  })
+
+  test("plugin.toml stamps the package version and drops the editor-only comments", () => {
+    const out = manifestText('#:schema ./x.json\n# note\nid = "a"\nversion = "0.0.0"\n', "1.2.3")
+    expect(out).toBe('id = "a"\nversion = "1.2.3"\n')
+    expect(() => manifestText('id = "a"\n', "1.2.3")).toThrow()
+  })
+
+  test("dist/gui build: plugin.toml valid for the host's schema with the package version, init.js one ES2021 CommonJS script requiring only host modules; ./gui-experimental resolves to it as a Psychoscript plugin; it registers as the app's VM runs it", async () => {
     const tmp = await mkdtemp(join(tmpdir(), "wf-gui-build-"))
     try {
       const pkgDir = join(tmp, "node_modules", "@rphang", "opencode-workflows")
       mkdirSync(join(pkgDir, "dist"), { recursive: true })
       writeFileSync(join(pkgDir, "package.json"), readFileSync(join(ROOT, "package.json")))
       writeFileSync(join(pkgDir, "dist", "index.js"), "export default {}\n")
-      const out = await buildGui(join(pkgDir, "dist", "gui-experimental.cjs"))
-      // One file: dynamic imports inlined, no second chunk or asset.
-      expect(readdirSync(join(pkgDir, "dist")).sort()).toEqual(["gui-experimental.cjs", "index.js"])
-      const code = readFileSync(out, "utf8")
-      const required = [...new Set([...code.matchAll(/require\(["']([^"']+)["']\)/g)].map((m) => m[1]!))]
-      expect(required).toContain("solid-js")
-      expect(required).toContain("@opencode/plugin/gui")
-      expect(required.filter((s) => !GUI_PROVIDED.includes(s))).toEqual([])
-      // The preset does not catch these: opentui (the TUI's renderer) must never reach the GUI bundle.
-      expect(code).not.toMatch(/opentui/)
-      expect(code).not.toMatch(/function createSignal\(/)
-      expect(code).not.toMatch(/<(Show|Index|For|TreePanel|ui\.)[\s>]/)
-      expect(code).not.toMatch(/^\s*(import|export) /m)
-      // The shared client logic is bundled in, not required at runtime.
+      const outDir = join(pkgDir, "dist", "gui")
+      const manifestPath = await buildGui(outDir)
+      expect(manifestPath).toBe(join(outDir, "plugin.toml"))
+
+      // The plugin folder: allowed file kinds only (plugin.toml, *.js, *.json, icons/**/*.svg).
+      const files = (dir: string, base = ""): string[] =>
+        readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n), `${base}${n}/`) : [`${base}${n}`]))
+      expect(files(outDir).sort()).toEqual(["init.js", "plugin.toml", ...guiAssets()].sort())
+      expect(guiAssets()).toEqual(["locales/en.json", "icons/running.svg", "icons/steer.svg"])
+
+      // The manifest: the host's JSON Schema (additionalProperties: false), the package's version.
+      const manifest = Bun.TOML.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>
+      const validate = new Ajv({ allErrors: true, strict: false, validateFormats: false }).compile(schema())
+      expect(validate(manifest) ? [] : validate.errors).toEqual([])
+      expect(manifest.version).toBe(pkg().version)
+      expect(manifest.id).toBe("dynamic-workflows")
+
+      // As opencode resolves the installed package.
+      const entries = Host.resolve({ name: "@rphang/opencode-workflows", directory: tmp } as never) as { gui?: unknown; guiError?: string }
+      expect(entries.guiError).toBeUndefined()
+      expect(entries.gui).toMatchObject({ format: "psychoscript" })
+      expect(guiPath(entries.gui)).toMatch(/opencode-workflows\/dist\/gui\/plugin\.toml$/)
+
+      // init.js: ES2021 script (no class fields, no modules), the host modules only, no node globals.
+      const code = readFileSync(join(outDir, "init.js"), "utf8")
+      expect(code.length).toBeLessThan(2 * 1024 * 1024)
+      expect(() => parseJs(code, { ecmaVersion: 2021, sourceType: "script" })).not.toThrow()
+      expect(code).not.toMatch(/^\s*(import|export)\b/m)
+      const required = [...new Set([...code.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!))]
+      expect(required.sort()).toEqual([...GUI_PROVIDED].sort())
+      expect(code).not.toMatch(/\bBuffer\b|\bprocess\b|\bProxy\b|Symbol\(|#[a-zA-Z_]\w*\s*[=(;]|static\s*\{/)
+      expect(code).not.toMatch(/opentui|solid-js/)
+      expect(code).not.toContain(ROOT)
+      // The shared client logic is bundled in.
       expect(code).toMatch(/class TreeSync\b/)
       expect(code).toMatch(/class TreeStore\b/)
-      expect(code).toMatch(/dynamic-workflows/)
-      const entries = Host.resolve({ name: "@rphang/opencode-workflows", directory: tmp } as never)
-      expect(String(entries.gui).replaceAll("\\", "/")).toMatch(/opencode-workflows\/dist\/gui-experimental\.cjs$/)
 
-      // As the app's main process evaluates it: CommonJS text, the SDK real, the window-only modules inert.
-      const sdk = await import("@opencode/plugin/gui")
-      const inert: object = new Proxy(function inert() {}, { get: () => inert, apply: () => inert, construct: () => inert })
-      const asked: string[] = []
-      const require = (name: string) => {
-        asked.push(name)
-        if (!GUI_PROVIDED.includes(name)) throw new Error(`not provided: ${name}`)
-        return name === "@opencode/plugin/gui" || name === "@opencode/plugin/gui/main" ? sdk : inert
+      // As the plugin VM runs it: a CommonJS module in a context without node globals, `require` giving
+      // the host modules; module.exports is defineWindow's result, and its setup registers the surfaces.
+      const added: string[] = []
+      const sig = () => ({ Connect: () => ({}) })
+      // One object stands for every service: the members setup reads at once.
+      const service = {
+        OnEvent: () => sig(),
+        Connected: sig(),
+        Changed: sig(),
+        RoutedChanged: sig(),
+        Current: () => "local",
+        Routed: () => null,
+        List: () => [],
+        T: (key: string) => key,
       }
-      const module = { exports: {} as Record<string, unknown> }
-      new Function("require", "module", "exports", code)(require, module, module.exports)
-      const plugin = ("default" in module.exports ? module.exports.default : module.exports) as Record<string, unknown>
-      expect(typeof plugin.setup).toBe("function")
-      expect(Object.keys(plugin).sort()).toEqual(["i18n", "icons", "setup"])
-      // opencode 2.4 dropped the catalog's outline-steer; the plugin declares the same artwork.
-      expect(String((plugin as { icons?: Record<string, string> }).icons?.steer)).toMatch(/^<svg[\s\S]*currentColor[\s\S]*<\/svg>$/)
-      expect(Object.keys((plugin as { icons?: Record<string, string> }).icons ?? {}).sort()).toEqual(["running", "steer"])
-      const i18n = plugin.i18n as { en: Record<string, unknown> }
-      expect(Object.values(i18n.en).every((v) => typeof v === "string")).toBe(true)
-      expect(i18n.en["panel.title"]).toBe("Workflows")
-      expect(asked).toContain("@opencode/plugin/gui")
+      let setup: ((ctx: unknown) => void) | undefined
+      const host: Record<string, unknown> = {
+        "@opencode/plugin": { contract: "1.21", defineWindow: (f: (ctx: unknown) => void) => ((setup = f), { half: "window" }) },
+        "@opencode/ui": {},
+      }
+      const module = { exports: {} as unknown }
+      const timers = () => 0
+      runInNewContext(code, {
+        module,
+        exports: module.exports,
+        require: (id: string) => {
+          if (!(id in host)) throw new Error(`not provided: ${id}`)
+          return host[id]
+        },
+        console,
+        setTimeout: timers,
+        setInterval: timers,
+        clearTimeout: () => {},
+        clearInterval: () => {},
+      })
+      expect(module.exports).toEqual({ half: "window" })
+      setup!({
+        id: "dynamic-workflows",
+        GetService: () => service,
+        CreateSignal: () => ({ Fire() {}, Version: () => 0 }),
+        AddComposerPill: (s: { id: string }) => (added.push(`pill:${s.id}`), { Refresh() {} }),
+        AddPanel: (s: { id: string }) => (added.push(`panel:${s.id}`), { Refresh() {} }),
+        AddCommand: (s: { id: string }) => (added.push(`command:${s.id}`), { Refresh() {} }),
+        Disposing: sig(),
+        FocusChanged: sig(),
+      })
+      expect(added).toEqual(["panel:tree", "command:tree", "pill:workflows"])
     } finally {
       await rm(tmp, { recursive: true, force: true })
     }
@@ -275,6 +373,34 @@ describe("README accuracy", () => {
     const listed = [...readme.matchAll(/^\|\s*(P\d{2})\s*\|[^|]*\|\s*(DEGRADED|N\/A)\s*\|/gm)].map((m) => m[1]!).sort()
     expect(degraded.length).toBeGreaterThan(5)
     expect(listed).toEqual(degraded)
+  })
+
+  test("every extension count and `X01`–`Xnn` range matches the EXT rows of PARITY.md", () => {
+    const ext = [...parity.matchAll(/^\|\s*(X\d{2})\s*\|/gm)].map((m) => m[1]!)
+    expect(ext.length).toBeGreaterThan(30)
+    const last = ext.sort().at(-1)!
+    const counts = [...readme.matchAll(/(\d+) extensions/g)].map((m) => Number(m[1]))
+    const ranges = [...readme.matchAll(/`X01`–`(X\d{2})`/g)].map((m) => m[1]!)
+    expect(counts.length).toBeGreaterThan(0)
+    expect(ranges.length).toBeGreaterThan(0)
+    expect(new Set(counts)).toEqual(new Set([ext.length]))
+    expect(new Set(ranges)).toEqual(new Set([last]))
+  })
+
+  test("every live e2e run (CI workflows, CONTRIBUTING) builds first, so the X28 desktop check runs on a fresh dist/", () => {
+    const dir = join(ROOT, ".github", "workflows")
+    const live = readdirSync(dir)
+      .map((f) => [f, readFileSync(join(dir, f), "utf8")] as const)
+      .filter(([, y]) => /bun test tests\/e2e(?:\/commands\.test\.ts)? --timeout/.test(y))
+    expect(live.map(([f]) => f).sort()).toEqual(["canary.yml", "e2e.yml"])
+    for (const [f, y] of live) {
+      const build = y.indexOf("npm run build")
+      expect({ f, build: build >= 0 && build < y.search(/bun test tests\/e2e/) }).toEqual({ f, build: true })
+    }
+    const contributing = readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8")
+    const steps = contributing.split("\n").filter((l) => /OPENCODE_E2E=1 .*tests\/e2e/.test(l))
+    expect(steps.length).toBeGreaterThan(0)
+    for (const step of steps) expect(step).toMatch(/npm run build && OPENCODE_E2E=1/)
   })
 
   test("has the user-facing sections", () => {

@@ -1,57 +1,75 @@
-// Builds the desktop app companion (src/gui/index.tsx) into one CommonJS file,
-// dist/gui-experimental.cjs (X28–X30), the package's `./gui-experimental` export.
+// Builds the desktop app companion (src/gui, X28–X30) into a Psychoscript GUI plugin folder, dist/gui/:
+//   plugin.toml       the manifest (src/gui/plugin.toml, `version` set to the package's), the target of
+//                     the package's `./gui-experimental` export
+//   init.js           the window half: src/gui/init.ts and everything it imports (src/client included) in
+//                     one CommonJS file, with the modules the app provides (`@opencode/plugin`,
+//                     `@opencode/ui`, `@rune/*`) kept external
+//   locales/en.json   the catalog `I18n.T` reads
+//   icons/*.svg       the plugin's own icons (`running`, `steer`), named by file name
 //
-// It uses opencode's own preset, `gui()` from @opencode/plugin/gui/vite (Vite + vite-plugin-solid): Solid
-// JSX compiled for the DOM, every dynamic import inlined (the app loads no second chunk), and the modules
-// the app provides (GUI_PROVIDED: solid-js, @opencode/plugin/gui, …) kept external, so the bundle shares
-// the app's instances. The shared client logic (src/client) is bundled in. The preset fails the build on
-// an Effect, Solid or OpenCode module the app does not provide, but not on others (e.g. @opentui/*):
-// tests/unit/install-docs.test.ts checks the output.
+// The plugin VM runs ES2021 CommonJS with no node globals: Bun keeps newer syntax as written (it does
+// not lower class fields), so the sources avoid it, and tests/unit/install-docs.test.ts parses the
+// output as ES2021 and checks what it requires and uses.
 
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { gui } from "@opencode/plugin/gui/vite"
-import { build } from "vite"
 
-/** The GUI entry, relative to the repo root. */
-export const GUI_ENTRY = "src/gui/index.tsx"
+const ROOT = path.resolve(import.meta.dir, "..")
+const SRC = path.join(ROOT, "src", "gui")
 
-/**
- * The modules the app provides to a `./gui-experimental` bundle (a copy of the preset's
- * pluginSharedModules + pluginWindowModules, which @opencode/plugin does not export; a test keeps them
- * equal). Nothing else may be required at runtime.
- */
-export const GUI_PROVIDED: readonly string[] = [
-  "effect",
-  "@opencode/plugin/gui",
-  "@opencode/plugin/gui/main",
-  "@opencode/plugin/rpc",
-  "@opencode/schema/rpc",
-  "@opencode/client",
-  "@opencode/client/effect",
-  "solid-js",
-  "solid-js/web",
-  "solid-js/store",
-  "@opencode/plugin/gui/file",
-  "@opencode/plugin/gui/review",
-  "@opencode/plugin/gui/browser",
-  "@opencode/client/solid",
-]
+/** The window half's entry, relative to the repo root. */
+export const GUI_ENTRY = "src/gui/init.ts"
 
-/** Writes the bundle to `outFile` (an absolute path) and returns it. */
-export async function buildGui(outFile: string): Promise<string> {
-  const root = path.resolve(import.meta.dir, "..")
-  await build({
-    root,
-    configFile: false,
-    envFile: false,
-    publicDir: false,
-    logLevel: "warn",
-    plugins: gui({ entry: path.join(root, GUI_ENTRY), outFile }),
-    // The `@jsxImportSource solid-js` pragma is for tsc (the root tsconfig defaults to opentui's JSX);
-    // vite-plugin-solid compiles the JSX, so esbuild's note about the pragma is noise.
-    esbuild: { logOverride: { "unsupported-jsx-comment": "silent" } },
-    // Readable output: the bundle is small, and a stack trace from the app should point somewhere.
-    build: { minify: false, reportCompressedSize: false, copyPublicDir: false },
+/** The modules the plugin VM provides that the bundle may require (`@rune/*` is provided too, unused). */
+export const GUI_PROVIDED: readonly string[] = ["@opencode/plugin", "@opencode/ui"]
+
+/** The plugin's files besides init.js, relative to src/gui (and to the output folder). */
+export function guiAssets(): string[] {
+  const list = (dir: string, ext: string) =>
+    readdirSync(path.join(SRC, dir))
+      .filter((f) => f.endsWith(ext))
+      .sort()
+      .map((f) => `${dir}/${f}`)
+  return [...list("locales", ".json"), ...list("icons", ".svg")]
+}
+
+/** src/gui/plugin.toml for the package: the package's version, without the editor-only comments. */
+export function manifestText(template: string, version: string): string {
+  if (!/^version = "[^"]*"$/m.test(template)) throw new Error("src/gui/plugin.toml has no version line")
+  return (
+    template
+      .split("\n")
+      .filter((line) => !line.startsWith("#"))
+      .join("\n")
+      .replace(/^version = "[^"]*"$/m, `version = ${JSON.stringify(version)}`)
+      .trim() + "\n"
+  )
+}
+
+/** Writes the plugin folder to `outDir` (an absolute path, emptied first) and returns its plugin.toml. */
+export async function buildGui(outDir: string): Promise<string> {
+  rmSync(outDir, { recursive: true, force: true })
+  mkdirSync(outDir, { recursive: true })
+  const result = await Bun.build({
+    entrypoints: [path.join(ROOT, GUI_ENTRY)],
+    root: ROOT,
+    target: "browser",
+    format: "cjs",
+    external: ["@opencode/*", "@rune/*"],
+    sourcemap: "none",
+    // Readable output: a stack trace from the app should point somewhere.
+    minify: false,
   })
-  return outFile
+  if (!result.success || result.outputs.length !== 1) {
+    throw new Error(`GUI build failed:\n${result.logs.map((l) => String(l)).join("\n")}`)
+  }
+  writeFileSync(path.join(outDir, "init.js"), await result.outputs[0]!.text())
+  for (const rel of guiAssets()) {
+    mkdirSync(path.dirname(path.join(outDir, rel)), { recursive: true })
+    copyFileSync(path.join(SRC, rel), path.join(outDir, rel))
+  }
+  const version = (JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }).version
+  const manifest = path.join(outDir, "plugin.toml")
+  writeFileSync(manifest, manifestText(readFileSync(path.join(SRC, "plugin.toml"), "utf8"), version))
+  return manifest
 }

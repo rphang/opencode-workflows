@@ -15,7 +15,7 @@ Requirements: Node.js 22 or newer, npm, and git. Bun does not need to be install
 git clone https://github.com/rphang/opencode-workflows.git
 cd opencode-workflows
 npm ci
-npx tsc --noEmit                        # type-check (must stay clean)
+npm run typecheck                       # type-check, root and src/gui (must stay clean)
 npm test                                # unit + parity suites (npx bun test tests/unit tests/parity)
 npm run build                           # bundle into dist/ (what npm ships)
 ```
@@ -52,7 +52,7 @@ This project uses TDD. For every change:
 
 1. Write or extend a test that fails for the right reason.
 2. Make the change.
-3. Run `npx tsc --noEmit` and `npm test`. Never open a PR with red tests.
+3. Run `npm run typecheck` and `npm test`. Never open a PR with red tests.
 
 ## Test suites
 
@@ -61,7 +61,7 @@ This project uses TDD. For every change:
 | Unit | `npx bun test tests/unit` | free, seconds | always |
 | Parity | `npx bun test tests/parity` | free, seconds | always |
 | e2e harness (offline) | `npx bun test tests/e2e/harness.test.ts` | free | always |
-| Live e2e | `OPENCODE_E2E=1 npx bun test tests/e2e --timeout 600000` | about $0.20 and 2 minutes per full run | opt-in |
+| Live e2e | `npm run build && OPENCODE_E2E=1 npx bun test tests/e2e --timeout 600000` | about $0.20 and 2 minutes per full run | opt-in |
 
 The live e2e suite drives the real opencode CLI (the pinned `@opencode/cli` devDependency) with real model calls. It needs
 `OPENAI_API_KEY`. Without `OPENCODE_E2E=1`, the live tests are skipped. The harness isolates every
@@ -86,8 +86,8 @@ DEGRADED and N/A items are also summarized in the README's Limitations section.
 ## Testing against a new opencode version
 
 The `@opencode/*` devDependencies (types, the CLI for the e2e suites, the TUI/GUI SDK) follow one
-opencode release (2.5.1); `engines.opencode` and the optional peer say which hosts are expected to
-work (`>=2.4.0 <3`). The plugin's runtime does not depend on opencode packages: scripts run on
+opencode release (2.6.4); `engines.opencode` and the optional peer say which hosts are expected to
+work (`>=2.4.0 <3`; the desktop app part needs 2.6). The plugin's runtime does not depend on opencode packages: scripts run on
 `psychoscript`, pinned exactly. Two things watch for new versions:
 
 - **The canary workflow** (`.github/workflows/canary.yml`) runs daily. When opencode publishes a newer
@@ -100,9 +100,11 @@ work (`>=2.4.0 <3`). The plugin's runtime does not depend on opencode packages: 
    to that release's catalog), then run `npm install`.
 2. Read opencode's changelog for plugin API, session, permission, worktree and TUI/GUI changes.
    Compare it with the verified API notes in `AGENTS.md` and `docs/OPENCODE-API-NOTES.md`.
-3. Run `npx tsc --noEmit` and `npm test`. Type errors usually point at API changes.
-4. Run the full live suite: `OPENCODE_E2E=1 npx bun test tests/e2e --timeout 600000`. It covers
-   plugin loading, background delivery, resume, worktrees, stop and the commands.
+3. Run `npm run typecheck` and `npm test`. Type errors usually point at API changes.
+4. Build, then run the full live suite: `npm run build && OPENCODE_E2E=1 npx bun test tests/e2e
+   --timeout 600000`. It covers plugin loading, background delivery, resume, worktrees, stop, the
+   commands and the desktop part as the server serves it (X28, which reads the built `dist/gui/`
+   and is skipped without it).
 5. Re-check the DEGRADED and N/A rows in `docs/PARITY.md`: a new opencode API may allow a FULL
    implementation (for example, child sessions linked to their parent).
 6. Update the version references in `README.md`, `AGENTS.md`, `docs/E2E.md` and `CHANGELOG.md`.

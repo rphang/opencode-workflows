@@ -96,7 +96,7 @@ Runs one subagent: an opencode child session titled `[wf:<runId>] <label>`.
 | `schema` | A JSON Schema with `{ type: 'object', properties: {…} }` at the root. The agent submits its answer through the `workflow_submit` tool, which validates it and asks for a retry on mismatch. After `MAX_STRUCTURED_OUTPUT_RETRIES` failed attempts (default 5), `agent()` throws with the last validation error. A schema that contradicts itself (for example a `required` key ruled out by `additionalProperties: false`) throws before the agent starts. |
 | `label` | Display label in the progress view and the child session title. |
 | `phase` | Put this agent in a progress group explicitly. Prefer it inside `pipeline()`/`parallel()` stages, where the global `phase()` state races between concurrent stages. |
-| `model` | `'provider/model'`. Default: the parent session's model. |
+| `model` | `'provider/model'`. Default: the `agentType` agent's own model when its definition sets one, else the parent session's model. |
 | `effort` | `'low'`, `'medium'`, `'high'`, `'xhigh'` or `'max'`. Mapped to a model variant when the model has one, otherwise ignored with a warning. |
 | `isolation` | `'worktree'` runs the agent in a fresh git worktree, removed afterwards if unchanged. Expensive: use it only when agents edit files in parallel. Needs git and a git repo. |
 | `agentType` | Run as a specific opencode subagent (agent id) instead of the parent's agent. Works with `schema`. An unknown id, a primary agent (such as `build` or `plan`) or one your `subagent` permission denies makes the call resolve to `null`. The parent agent's deny and ask rules still apply. |
@@ -156,7 +156,7 @@ path or a syntax error in the child.
 | Concurrent agents per run | `min(16, CPUs - 2)`, at least 1. `OPENCODE_WORKFLOW_MAX_CONCURRENT_AGENTS` (1 to 256) overrides it. Extra calls queue. |
 | Agents per run | 1000. The 1001st `agent()` throws. |
 | Items per `parallel()`/`pipeline()` call | 4096. A longer list is an explicit error, so split it. |
-| Large-workflow warning | More than 25 agents, or the `sizeGuideline` count if you set one. Advisory only. |
+| Large-workflow warning | More than 25 agents (or the `sizeGuideline` count if you set one), or a projected token total over 1.5M. Advisory only. |
 | Per-agent timeout | None by default. Set one with `OPENCODE_WORKFLOW_AGENT_TIMEOUT_MS`. |
 
 ## Language rules
@@ -172,14 +172,19 @@ interpreter.
   `Object.freeze` and `WeakMap` work, but plain objects and closures read better.
 - **`agent()` options and other arguments are plain data.** A function or a promise inside them fails
   the call ("contains a function", "contains an un-awaited Promise"): await first, then pass the value.
-- **Error locations:** a failed run reports script line numbers; inside the script, `e.message` is
-  reliable but the line numbers in `e.stack` count the interpreter's wrapper lines.
+- **Error locations:** a failed run reports one line ending in the script position, `(line N, col
+  C)`, even when the error came from inside `parallel()` or another global; inside the script,
+  `e.message` is reliable but the line numbers in `e.stack` count the interpreter's wrapper lines.
+- **Where it differs from JavaScript:** `sort()` without a comparator sorts numbers numerically
+  (`[10, 9, 1].sort()` is `[1, 9, 10]`) and throws a `TypeError` on objects, so pass a comparator
+  such as `(a, b) => a.age - b.age`. `String(fn)` returns the function's source. `toLocaleString()`
+  follows the host's locale.
 - **Pending promises are capped at 10,000.** `parallel`/`pipeline` accept 4,096 items, but with
   `async` wrappers that each `await agent(...)` the cap is reached at about 3,300; pass plain thunks
   (`() => agent(x)`) or non-async stages for very large fan-outs.
 - **Available:** async/await, closures, arrow functions, destructuring, spread, template literals,
-  `Promise`, `Map`, `Set`, `JSON`, `Math`, `RegExp`, array methods, and `new Date(x)` with an
-  argument.
+  `Promise`, `Map`, `Set`, `JSON`, `Math`, `RegExp`, array methods, typed arrays, and `new Date(x)`
+  with an argument.
 - **Deterministic:** `Date.now()`, `Math.random()`, `crypto.randomUUID()`/`getRandomValues()` and a
   no-argument `new Date()` throw, because they
   would break resume. Pass timestamps in through `args`, and vary prompts by index instead of
@@ -192,7 +197,7 @@ Each run's transcript directory (`<data dir>/<sessionID>/<runId>/`) holds:
 | File | Content |
 |---|---|
 | `script.js` | The script that ran. |
-| `journal.jsonl` | One line per finished agent, in completion order, with its return value or error, plus one `{"type":"message"}` line per steering message an agent accepted. A resumed run journals its cached agents again; the last line for an index wins. |
+| `journal.jsonl` | One line per finished agent, in completion order, with its return value or error, plus one `{"type":"message"}` line per steering message an agent accepted. A resumed run journals its cached agents again, in the order it hands them back; the last line for an index wins. |
 | `run.json` | The run summary, including the result. |
 | `agents/<i>.json` | Each agent's full record: prompt, result, error, usage, model, child `sessionID`, steering messages, and `workflow` / `threw` / `cachedFrom` when they apply. |
 
@@ -203,8 +208,14 @@ full with `agent: "3"` or its label). The directory is outside the project, so a
 
 Relaunch with `{ scriptPath, resumeFromRunId }` after a stop, a failure or a script edit. The run
 replays in agent **start** order. The longest unchanged prefix of finished `agent()` calls (same
-prompt and options) returns cached results at once. The first changed, failed or unfinished call,
-and every call after it, runs live. Same script and same args give a 100% cache hit.
+prompt and options) returns cached results without running anything. The first changed, failed or
+unfinished call, and every call started after it, runs live.
+
+Cached results come back to the script in the order the earlier run finished them. So an unedited
+script starts its agents in the same order again, also when the agents of `pipeline()` items or
+`parallel()` tasks finished out of order. Same script and same args give a 100% cache hit. If an
+edit means the script no longer starts an agent that finished early last time, the run waits half a
+second, then hands back the results it holds and goes on.
 
 A resume is refused while agents from the stopped run are still running. Resuming an unknown run, or
 one with no finished agents, fails with `nothing to resume`.
@@ -222,13 +233,16 @@ send messages; steering is a user and parent-model feature (README, "Steering a 
 |---|---|
 | Project | `.opencode/workflows/<name>.js` (any ancestor directory of the project; the closest wins) |
 | Personal | `~/.config/opencode/workflows/<name>.js` (`$XDG_CONFIG_HOME/opencode/workflows/` if set) |
+| Claude Code project (read-only) | `.claude/workflows/<name>.js` (same ancestor rule; below every `.opencode/workflows/`) |
+| Claude Code personal (read-only) | `~/.claude/workflows/<name>.js` (`$CLAUDE_CONFIG_DIR/workflows/` if set; below the opencode personal dir) |
 | Bundled | `deep-research` |
 
 Each valid script becomes a `/<name>` command. The rest of the command line becomes `args`: the
 model passes structured JSON when the workflow's `description` or `whenToUse` asks for it, and
-otherwise the line as a string. A project workflow wins over a personal one with the same name.
-`workflow_control save` writes a run's script to either directory, and never writes through a
-symlink.
+otherwise the line as a string. A project workflow wins over a personal one with the same name,
+and an `.opencode` workflow wins over a Claude Code `.claude` one at the same level.
+`workflow_control save` writes a run's script to either `.opencode`/opencode directory (never to
+`.claude/`), and never writes through a symlink.
 
 ## Patterns
 

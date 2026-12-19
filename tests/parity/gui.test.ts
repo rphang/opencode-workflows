@@ -1,30 +1,50 @@
 // Extensions beyond Claude Code (docs/PARITY.md "Extensions", X28–X30): the desktop app (GUI)
 // companion's composer pill, side panel tree and finish notice, tested through its pure model
-// (src/gui/model.ts) over the shared client logic (src/client/). The Solid view itself only renders.
+// (src/gui/model.ts) over the shared client logic (src/client/). The host wiring (src/gui/window.ts)
+// is tested with a fake host in tests/unit/gui-window.test.ts.
 
 import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { listErrorKind } from "../../src/client/sync.ts"
 import { actionFor, isOpen, rowsFor, TreeStore, type Row } from "../../src/client/tree.ts"
-import en from "../../src/gui/i18n/en.ts"
-import { running as runningIcon, steer as steerIcon } from "../../src/gui/icons.ts"
+import en from "../../src/gui/locales/en.json"
 import {
   actionToast,
   controlToast,
   entryKey,
   notifyPlan,
+  OWN_ICONS,
   panelKey,
   panelLine,
   pillView,
   reconcilePlan,
   rowButtons,
   rowText,
+  rpcEventName,
+  rpcOutput,
+  sessionData,
   sessionTarget,
   shouldToast,
+  toRpcEvent,
   translator,
   wantedEntries,
 } from "../../src/gui/model.ts"
 import { agent, DIR, run, S } from "../helpers/fake-tree-rpc.ts"
 
 const t = translator(en)
+const icon = (name: string) => readFileSync(join(import.meta.dir, "..", "..", "src", "gui", "icons", `${name}.svg`), "utf8")
+const runningIcon = icon(OWN_ICONS.running)
+const steerIcon = icon(OWN_ICONS.steer)
+
+function thrown(f: () => unknown): any {
+  try {
+    f()
+  } catch (e) {
+    return e
+  }
+  throw new Error("did not throw")
+}
 
 function treeOf(runs = [run()], agents = [agent(0)]) {
   const s = new TreeStore()
@@ -116,6 +136,51 @@ describe("X28 composer pill", () => {
   })
 })
 
+describe("X28 server adapters (RPC answers and events)", () => {
+  test("X28 an RPC answer gives its output; a refusal throws the server's {type, message} (rpc.unavailable keeps the quiet retry)", () => {
+    expect(rpcOutput({ ok: true, status: 200, json: { output: { ok: true, runs: [] } }, text: "" })).toEqual({ ok: true, runs: [] })
+    expect(rpcOutput({ ok: true, status: 200, json: { data: { output: 7 } }, text: "" })).toBe(7)
+    const unavailable = thrown(() =>
+      rpcOutput({ ok: false, status: 400, json: { _tag: "RpcError", type: "rpc.unavailable", message: "RPC is unavailable" }, text: "" }),
+    )
+    expect(unavailable).toBeInstanceOf(Error)
+    expect(unavailable).toMatchObject({ type: "rpc.unavailable", message: "RPC is unavailable" })
+    expect(listErrorKind(unavailable)).toBe("unavailable")
+    const wrapped = thrown(() => rpcOutput({ ok: false, status: 400, json: { error: { type: "rpc.unavailable", message: "x" } }, text: "" }))
+    expect(listErrorKind(wrapped)).toBe("unavailable")
+    const down = thrown(() => rpcOutput({ ok: false, status: 0, text: "", error: "connection refused" }))
+    expect(down).toMatchObject({ type: "rpc.error", message: "connection refused" })
+    expect(listErrorKind(down)).toBe("error")
+    expect(thrown(() => rpcOutput({ ok: false, status: 502, text: "" })).message).toBe("HTTP 502")
+    expect(thrown(() => rpcOutput({ ok: true, status: 200, json: {}, text: "" })).type).toBe("rpc.invalid_output")
+    expect(thrown(() => rpcOutput(undefined)).type).toBe("rpc.error")
+  })
+
+  test("X28 events: only `rpc.dynamic-workflows.delta|finished`; the payload is unwrapped from a {location, data} envelope, the directory read from the event or the envelope", () => {
+    expect(rpcEventName("rpc.dynamic-workflows.delta")).toBe("delta")
+    expect(rpcEventName("rpc.dynamic-workflows.finished")).toBe("finished")
+    expect(rpcEventName("rpc.dynamic-workflows.other")).toBeNull()
+    expect(rpcEventName("rpc.opencode.goal.changed")).toBeNull()
+    const delta = { seq: 3, epoch: "e1", runs: [], agents: [] }
+    expect(toRpcEvent({ data: delta, directory: DIR })).toEqual({ location: { directory: DIR }, data: delta })
+    expect(toRpcEvent({ data: { location: { directory: DIR }, data: delta } })).toEqual({ location: { directory: DIR }, data: delta })
+    expect(toRpcEvent({ data: { type: "rpc.dynamic-workflows.delta", location: { directory: "/a" }, data: delta }, directory: DIR })).toEqual({
+      location: { directory: DIR },
+      data: delta,
+    })
+    const fin = { runId: "wf_ab12", status: "completed", directory: DIR }
+    expect(toRpcEvent({ data: fin })).toEqual({ data: fin })
+  })
+
+  test("X28 a session read from the server (`{data: session}` or the session) feeds sessionTarget", () => {
+    const s = { id: "ses_child", location: { directory: "/w" }, metadata: { workflowRunId: "wf_1", parentSessionID: S } }
+    expect(sessionData({ data: s })).toEqual(s)
+    expect(sessionData(s)).toEqual(s)
+    expect(sessionData(undefined)).toBeUndefined()
+    expect(sessionData({ data: null })).toBeUndefined()
+  })
+})
+
 describe("X29 side panel tree", () => {
   const runs = [
     run({ runId: "wf_ab12", phases: [{ title: "Research", model: null, agents: 3, done: 1, running: 1, tokens: 900, elapsedMs: 4000 }] }),
@@ -136,7 +201,7 @@ describe("X29 side panel tree", () => {
   const KEYS = ["return", "left", "right", "x", "p", "m", "M"]
 
   test("X29 the panel key is `<plugin id>:tree`", () => {
-    expect(panelKey("@rphang/opencode-workflows")).toBe("@rphang/opencode-workflows:tree")
+    expect(panelKey("dynamic-workflows")).toBe("dynamic-workflows:tree")
   })
 
   test("X29 every row button dispatches exactly actionFor(row, key); every applicable action has a button", () => {
@@ -175,28 +240,28 @@ describe("X29 side panel tree", () => {
     expect(fold).toMatchObject({ id: "fold", key: "left", icon: "chevron-down", label: "Collapse" })
   })
 
-  test("X29 urgent uses the plugin's own steer icon when the host declares it, else a catalog icon (opencode 2.4 dropped outline-steer)", () => {
+  test("X29 urgent uses the plugin's own steer icon when given, else a catalog icon (opencode 2.4 dropped outline-steer)", () => {
     const row = rows.find((r) => r.key === "agent:wf_ab12:1")!
     const urgent = (o: Parameters<typeof rowButtons>[1]) => rowButtons(row, o, t).find((b) => b.id === "urgent")!
     expect(urgent({ open: false }).icon).toBe("enter")
-    expect(String(urgent({ open: false, icons: { urgent: "dynamic-workflows:steer" as never } }).icon)).toBe("dynamic-workflows:steer")
+    expect(urgent({ open: false, icons: { urgent: OWN_ICONS.steer } }).icon).toBe("steer")
     // Other buttons keep their catalog icons.
     expect(rowButtons(row, { open: false, icons: { urgent: "x" as never } }, t).find((b) => b.id === "stop")!.icon).toBe("stop")
   })
 
-  test("X28 a running run's pill row uses the plugin's animated running icon when the host declares it; paused keeps its icon", () => {
-    const view = (icons?: { running?: string }) => pillView(s, S, t, icons as never)!
-    const icon = (v: ReturnType<typeof view>, id: string) => String(v.rows.find((r) => r.id === id)?.icon)
-    expect(icon(view(), "wf_ab12")).toBe("status-active")
-    expect(icon(view({ running: "dynamic-workflows:running" }), "wf_ab12")).toBe("dynamic-workflows:running")
-    expect(icon(view({ running: "dynamic-workflows:running" }), "wf_paused")).toBe("circle-exclamation")
-    expect(runningIcon).toMatch(/^<svg[\s\S]*<\/svg>$/)
+  test("X28 a running run's pill row uses the plugin's animated running icon when given; paused keeps its icon", () => {
+    const view = (icons?: { running?: string }) => pillView(s, S, t, icons)!
+    const rowIcon = (v: ReturnType<typeof view>, id: string) => String(v.rows.find((r) => r.id === id)?.icon)
+    expect(rowIcon(view(), "wf_ab12")).toBe("status-active")
+    expect(rowIcon(view({ running: OWN_ICONS.running }), "wf_ab12")).toBe("running")
+    expect(rowIcon(view({ running: OWN_ICONS.running }), "wf_paused")).toBe("circle-exclamation")
+    expect(runningIcon.trim()).toMatch(/^<svg[\s\S]*<\/svg>$/)
     expect(runningIcon).toContain("<animateTransform")
     expect(runningIcon).toContain("currentColor")
     expect(runningIcon).not.toMatch(/<script|href=/i)
   })
 
-  test("X29 the declared steer icon is one self-contained SVG document using currentColor", () => {
+  test("X29 the plugin's steer icon is one self-contained SVG document using currentColor", () => {
     expect(steerIcon.startsWith("<svg")).toBe(true)
     expect(steerIcon).toContain('viewBox="0 0 16 16"')
     expect(steerIcon).toContain("currentColor")
@@ -281,14 +346,15 @@ describe("X30 finish notice", () => {
   }
   const open = [{ serverID: "sidecar", sessionID: S }]
 
-  test("X30 notify: title, message, the parent session to open on click, and an id that dedupes across windows", () => {
+  test("X30 notify: title, body, the parent session to open on click, and an id that dedupes across windows", () => {
     const plan = notifyPlan(finished, "sidecar", open)!
     expect(plan.notify).toEqual({
-      title: "Workflow deep-research completed",
-      message: "4 agents · 12.3k tokens · $0.42 · 1m05s",
-      variant: "default",
-      session: { server: "sidecar", id: S },
       id: "dynamic-workflows:sidecar:wf_ab12",
+      title: "Workflow deep-research completed",
+      body: "4 agents · 12.3k tokens · $0.42 · 1m05s",
+      variant: "default",
+      sessionId: S,
+      server: "sidecar",
     })
     expect(plan.toast).toEqual({ title: "Workflow deep-research completed", description: "4 agents · 12.3k tokens · $0.42 · 1m05s", variant: "success" })
     expect(notifyPlan({ ...finished, status: "failed" }, "sidecar", open)!.notify.variant).toBe("error")
@@ -302,11 +368,9 @@ describe("X30 finish notice", () => {
     expect(notifyPlan({ ...finished, parentSessionID: null }, "sidecar", open)).toBeNull()
   })
 
-  test("X30 toast fallback only when no system notification was shown, and only in the window showing that session or the focused one", () => {
-    expect(shouldToast({ notification: true, sound: true }, { showsSession: true, focused: true })).toBe(false)
-    expect(shouldToast({ notification: false, sound: false }, { showsSession: true, focused: false })).toBe(true)
-    expect(shouldToast({ notification: false, sound: true }, { showsSession: false, focused: true })).toBe(true)
-    expect(shouldToast({ notification: false, sound: false }, { showsSession: false, focused: false })).toBe(false)
+  test("X30 the focused window toasts (the host shows the system notification only while the window is not in front); other windows leave it to the notification", () => {
+    expect(shouldToast({ focused: true })).toBe(true)
+    expect(shouldToast({ focused: false })).toBe(false)
   })
 
   test("X30 the translator interpolates `{{name}}` and falls back to the key", () => {

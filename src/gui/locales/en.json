@@ -1,10 +1,8 @@
-// English copy of the desktop app companion (src/gui/). `ctx.t` reads it; `{{name}}` placeholders.
-// The confirm and prompt texts of row actions come from the shared client logic (src/client/tree.ts).
-
-export default {
+{
   "pill.title": "Workflow {{name}}",
   "pill.titlePaused": "Workflow {{name}} ‖ paused",
   "panel.title": "Workflows",
+  "panel.description": "The live progress tree of this session's workflow runs",
   "panel.mobile": "Workflows",
   "panel.loading": "Loading workflows…",
   "panel.unavailable": "Workflows are not available for this session",
@@ -27,5 +25,5 @@ export default {
   "prompt.placeholder": "instruction for the agent",
   "prompt.submit": "Send",
   "control.title": "Workflows",
-  "control.done": "done",
-} as const
+  "control.done": "done"
+}

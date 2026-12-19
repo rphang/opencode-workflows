@@ -4,7 +4,14 @@
 import { existsSync, watch, type FSWatcher } from "node:fs"
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
-import { listWorkflows, personalWorkflowsDir, projectWorkflowDirs, type RegistryOptions } from "../registry.ts"
+import {
+  claudePersonalDir,
+  claudeProjectWorkflowDirs,
+  listWorkflows,
+  personalWorkflowsDir,
+  projectWorkflowDirs,
+  type RegistryOptions,
+} from "../registry.ts"
 import { createOpencodeRunner } from "../opencode/runner.ts"
 import { createFreeformToolFilter } from "../opencode/freeform.ts"
 import { createPermissionAsserter, createUnattendedAskGuard } from "../opencode/permission-assert.ts"
@@ -13,6 +20,7 @@ import { ChildLiveRegistry, idleHookEnabled, registerIdleHook } from "../opencod
 import { createChildAskGuard, effectiveSessionRules } from "../opencode/permissions.ts"
 import { createSubmitRegistry, createSubmitTool, type SubmitRegistry } from "../opencode/submit.ts"
 import { RunStore } from "../store.ts"
+import { warmupInterpreter } from "../sandbox.ts"
 import type { AgentRunner } from "../types.ts"
 import { addCommands } from "./commands.ts"
 import { largeWorkflowThreshold, resolveSizeGuideline, sizeGuidelineAdvice } from "./guideline.ts"
@@ -100,6 +108,7 @@ export async function setupPlugin(ctx: Plugin.Context, deps: PluginDeps = {}): P
   const env = deps.env ?? process.env
   const options = (ctx.options ?? {}) as Record<string, unknown>
   if (isDisabled(env, options)) return
+  void warmupInterpreter()
 
   const cwd = String(ctx.location.directory)
   const registryOptions: RegistryOptions = { env, ...deps.registryOptions }
@@ -248,13 +257,16 @@ export async function setupPlugin(ctx: Plugin.Context, deps: PluginDeps = {}): P
 
 /** Reloads commands (debounced) when a saved-workflow directory changes (P53). Best effort. */
 function watchWorkflowDirs(cwd: string, registryOptions: RegistryOptions, reload: () => Promise<void>): FSWatcher[] {
-  const dirs = [...projectWorkflowDirs(cwd)]
+  const dirs = [...projectWorkflowDirs(cwd), ...claudeProjectWorkflowDirs(cwd)]
   try {
     dirs.push(
       registryOptions.configHome
         ? join(registryOptions.configHome, "opencode", "workflows")
         : personalWorkflowsDir(registryOptions.env ?? process.env, registryOptions.home),
     )
+  } catch {}
+  try {
+    dirs.push(claudePersonalDir(registryOptions))
   } catch {}
   let timer: ReturnType<typeof setTimeout> | undefined
   const trigger = () => {
