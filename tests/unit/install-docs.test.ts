@@ -64,7 +64,8 @@ describe("plugin directory install", () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
-  })
+    // Host.resolve is sync but cold module loading under a loaded machine has taken > 5 s (CI and local).
+  }, 60_000)
 
   test("an unbuilt checkout resolves no entry (hence: npm run build first, documented in INSTALL.md); opencode 2.6 reports the missing GUI as an error", async () => {
     const dir = await checkoutCopy(false)
@@ -81,7 +82,7 @@ describe("plugin directory install", () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
-  })
+   }, 60_000)
 })
 
 describe("TUI entry (live progress tree, X14)", () => {
