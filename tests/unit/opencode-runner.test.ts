@@ -387,13 +387,15 @@ describe("createOpencodeRunner", () => {
     expect(fake.calls.create[0].title).toBe("[wf:run1] Review the file")
   })
 
-  test("P60/P61/P63 permissions: parent rules copied, then question, workflow and workflow_submit denied", async () => {
+  test("P60/P61/P63/X33 permissions: parent rules copied, then question, cross-session tools, workflow and workflow_submit denied", async () => {
     const parentRules = [{ action: "edit", resource: "*", effect: "deny" }]
     const { fake, runner } = setup({ parent: { permissions: parentRules } })
     await runner.run(req("x").request)
     expect(fake.calls.create[0].permissions).toEqual([
       ...parentRules,
       { action: "question", resource: "*", effect: "deny" },
+      { action: "opencode_session_create", resource: "*", effect: "deny" },
+      { action: "opencode_session_prompt", resource: "*", effect: "deny" },
       { action: "workflow", resource: "*", effect: "deny" },
       { action: "workflow_submit", resource: "*", effect: "deny" },
     ])
@@ -403,7 +405,14 @@ describe("createOpencodeRunner", () => {
     const { fake, runner } = setup({}, { deniedTools: ["workflow", "workflow_control"] })
     await runner.run(req("x").request)
     const actions = fake.calls.create[0].permissions.map((r: any) => `${r.action}:${r.effect}`)
-    expect(actions).toEqual(["question:deny", "workflow:deny", "workflow_control:deny", "workflow_submit:deny"])
+    expect(actions).toEqual([
+      "question:deny",
+      "opencode_session_create:deny",
+      "opencode_session_prompt:deny",
+      "workflow:deny",
+      "workflow_control:deny",
+      "workflow_submit:deny",
+    ])
   })
 
   test("P27 agentType selects the child agent", async () => {
