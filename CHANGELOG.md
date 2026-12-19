@@ -18,7 +18,8 @@ may contain breaking changes.
   own Claude Code workflows.
 - The Large workflow warning also fires when a run's projected token total passes 1.5M, as in Claude
   Code, not only above 25 agents. Once 3 agents have finished, each unfinished agent is projected at
-  their mean usage. The warning stays advisory and appears at most once per run (P55).
+  their mean usage. Cache reads are left out, because opencode's session totals count the cached
+  context again on every step. The warning stays advisory and appears at most once per run (P55).
 
 ### Changed
 

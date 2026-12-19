@@ -336,6 +336,14 @@ function formatMillions(n: number): string {
   return `${(Math.round(n / 100_000) / 10).toFixed(1)}M`
 }
 
+/**
+ * P55: the tokens an agent adds to the projection. Cache reads are left out: opencode's session
+ * totals sum every step's usage, so each step's re-read of the cached context would count again.
+ */
+function projectionTokens(u: TokenUsage): number {
+  return u.input + u.cacheWrite + u.output + u.reasoning
+}
+
 function budgetTokens(u: TokenUsage): number {
   return u.output + u.reasoning
 }
@@ -838,8 +846,9 @@ export class WorkflowRun {
   }
 
   /**
-   * P55 token trigger: the run's projected token total (all token kinds, as in the phase totals)
-   * passes 1.5M. Once LARGE_WORKFLOW_MIN_SAMPLES agents have finished, each unfinished agent is
+   * P55 token trigger: the run's projected token total passes 1.5M. Tokens here leave cache reads
+   * out (projectionTokens): opencode's session totals add every step's usage, so the cached context
+   * is counted again on each step and would trip the warning on small, ordinary runs. Once LARGE_WORKFLOW_MIN_SAMPLES agents have finished, each unfinished agent is
    * projected at the mean of the finished ones (or its own usage so far, if higher); before that
    * only the tokens already spent count. Cached agents cost nothing this run and are left out.
    * Advisory and shared with the agent-count trigger: one warning per run at most.
@@ -851,7 +860,7 @@ export class WorkflowRun {
     const unfinished: number[] = []
     for (const r of this.records) {
       if (!r || r.status === "cached") continue
-      const t = totalTokens(r.usage)
+      const t = projectionTokens(r.usage)
       if (r.endedAt !== undefined) {
         // An agent that ended without spending tokens (stopped before it started) is no sample.
         finishedSum += t

@@ -430,6 +430,15 @@ describe("P55 large-workflow warning", () => {
     expect(await p.control({ action: "status", runId: out.runId })).toMatch(/Large workflow/)
   })
 
+  test("P55 cache reads do not count toward the projection: opencode's session totals re-count the cached context on every step", async () => {
+    // 4 agents of ~40 tool steps on a ~10k context: each session total holds ~400k cache read.
+    const runner = new FakeRunner({ usage: { input: 2_000, output: 3_000, cacheRead: 400_000, cacheWrite: 10_000 } })
+    const p = await h.setup({ runner })
+    await p.call({ script: script(`return (await parallel(Array.from({ length: 4 }, (_, i) => () => agent("a" + i)))).length`) })
+    const n = await p.notification(0)
+    expect(String(n.text)).not.toMatch(/Large workflow/)
+  })
+
   test("P55 exactly 25 agents does not warn", async () => {
     const p = await h.setup()
     await p.call({ script: script(`return (await parallel(Array.from({ length: 25 }, (_, i) => () => agent("a" + i)))).length`) })
