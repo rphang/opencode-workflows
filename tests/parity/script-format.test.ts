@@ -236,6 +236,7 @@ describe("P15 determinism guards", () => {
     const p = await h.setup()
     expect(await probe(p, "crypto.randomUUID()")).toMatch(/^threw:.*crypto\.randomUUID\(\).*not available/)
     expect(await probe(p, "crypto.getRandomValues([0])")).toMatch(/^threw:.*not available/)
+    expect(await probe(p, "crypto.getRandomValues(new Uint32Array(4))")).toMatch(/^threw:.*not available/)
   })
 
   test("P15 an uncaught Date.now() fails the run with a resume-oriented message", async () => {
@@ -271,6 +272,15 @@ describe("P16 no host access", () => {
     })
     const res = p.resultOf(await p.notification(0)) as string[]
     expect(res.every((t) => t === "undefined")).toBe(true)
+  })
+
+  test("P16 Atomics, queueMicrotask, performance, SharedArrayBuffer and WeakRef are unavailable", async () => {
+    const p = await h.setup()
+    await p.call({
+      script: script(`return [typeof Atomics, typeof queueMicrotask, typeof performance, typeof SharedArrayBuffer, typeof WeakRef]`),
+    })
+    const res = p.resultOf(await p.notification(0)) as string[]
+    expect(res).toEqual(["undefined", "undefined", "undefined", "undefined", "undefined"])
   })
 
   test("P16 the Function-constructor escape does not reach the host", async () => {
