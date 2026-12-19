@@ -464,24 +464,30 @@ curl -u opencode:$OPENCODE_PASSWORD -H "content-type: application/json" \
 
 ### Desktop app (experimental)
 
-opencode's desktop app (2.3) can load a plugin's GUI part, and this plugin ships one
-(`dist/gui-experimental.cjs`, the `./gui-experimental` export). opencode marks this plugin API as
-experimental. The pill (also in a workflow agent's own tab), the tree panel, steering and stop were
-checked live in the macOS desktop app 2.3.0 (the screenshots below); the finish notice was not.
+opencode's desktop app (**2.6 or later**) can load a plugin's GUI part, and this plugin ships one: a
+Psychoscript GUI plugin folder, `dist/gui/` (the `./gui-experimental` export names its
+`plugin.toml`). opencode marks this plugin API as experimental. On opencode 2.5 and earlier (the
+Electron app) the desktop app shows none of it; use the plugin's 0.5.x releases there.
+
+**Not yet verified in the 2.6 desktop app.** The 2.6 port is checked by the tests (the bundle, the
+manifest, the host wiring against a fake host) and by the server answering `GET /api/plugin/gui` with
+the plugin's manifest, but nobody has run it in the app's own script VM yet. The screenshots below
+are from the previous version of the companion in desktop 2.3.0, where the pill, the tree panel,
+steering and stop were checked live; the finish notice was not.
 
 - **Composer pill.** While a run of the session is active, a pill above the composer shows
   `wf <done>/<total> · <tokens> · $<cost>` (`+n` when more runs are active). It turns orange when a
   run is paused or has warnings, and red when a run has an error or a failed agent. Click it for one
   row per active run; a row opens the tree on that run.
 - **Tree panel.** "Workflows: toggle the live progress tree" in the command palette (or `/wf`, or the
-  side panel's `+` menu) opens the tree in the side panel. It shows the same runs, phases and agents as
+  side panel's `+` menu, where the panel lists itself) opens the tree in the side panel. It shows the same runs, phases and agents as
   the TUI tree, with buttons on each row: fold, open the agent's (or the run's) session in a tab,
   pause/resume the run, stop (after a confirmation), message and urgent message (see
   [Steering](#steering-a-running-agent)). A switch at the top shows every run of the project instead
   of this session's.
 - **Notifications.** When a run of a session open in a tab finishes, the app sends a system
-  notification under your Agent (or, for a failed run, Errors) notification settings. Clicking it
-  opens the session. If none was shown (for example because the app has focus), you get a toast.
+  notification under your Agent (or, for a failed run, Errors) notification settings while its window
+  is not in front. Clicking it opens the session. The window in front shows a toast instead.
 - From a workflow agent's own tab, the pill and the tree show the parent's run.
 
 ![The desktop app's composer pill "wf 3/5 · 54.6k · $0" above the composer, with its menu open: a heading "Workflow api-review" and one row, api-review 3/5 · 54.6k · $0](docs/assets/desktop-pill.png)
@@ -496,12 +502,14 @@ The desktop screenshots come from opencode desktop 2.3.0 on macOS, in a sandboxe
 project, the same `slow_step` demo tool and free `opencode/*` models (the parent on
 `opencode/deepseek-v4.1-flash-free`).
 
-The app loads the GUI part for the plugins of its own server: list the plugin in `plugins` in
-`opencode.json(c)` and install it from npm or a built directory (see
-[Install](docs/INSTALL.md#the-desktop-app-part-experimental)); a single-file loader has no GUI part.
-The GUI then talks to the server plugin through its `dynamic-workflows` RPC on each session's own
-server. If a server runs no copy of the plugin (or an older one), the pill stays hidden there and the
-panel says the workflows are not available.
+The native desktop app loads the GUI part only from its own local server: list the plugin in
+`plugins` in your global `opencode.json(c)` or in an open project's, and install it from npm or a built
+directory (see [Install](docs/INSTALL.md#the-desktop-app-part-experimental)); a single-file loader has
+no GUI part, and the web UI never loads GUI plugins. The first time, the app asks whether to enable
+the plugin and lists the capability it declares (`server-write`, to call the server plugin); it asks
+again after each release of the plugin. The GUI then talks to the server plugin through its
+`dynamic-workflows` RPC on each session's own server. If a server runs no copy of the plugin (or an
+older one), the pill stays hidden there and the panel says the workflows are not available.
 
 ### Saved workflows
 
