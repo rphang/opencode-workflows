@@ -8,6 +8,8 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
 ### Added
 
 - Workflows that Claude Code saved now load as `/<name>` commands too, read-only: `.claude/workflows/`
@@ -418,7 +420,8 @@ Compared with Claude Code (details and status per item in `docs/PARITY.md`):
   `opencode serve`. After a hard crash, suspended child sessions and `wf-<runId>-<i>` worktrees are
   not cleaned up automatically.
 
-[Unreleased]: https://github.com/rphang/opencode-workflows/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/rphang/opencode-workflows/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/rphang/opencode-workflows/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/rphang/opencode-workflows/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/rphang/opencode-workflows/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/rphang/opencode-workflows/compare/v0.3.0...v0.3.1
