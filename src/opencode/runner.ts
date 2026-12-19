@@ -34,6 +34,7 @@ import type { AgentOutcome, AgentRecord, AgentRequest, AgentRunner, Json, TokenU
 import { ZERO_USAGE } from "../types.ts"
 import { formatModelRef, resolveChildModel, type ModelRef } from "./model.ts"
 import {
+  CHILD_DENIED_CROSS_SESSION_TOOLS,
   CHILD_DENIED_INTERACTIVE_TOOLS,
   evaluatePermission,
   getAgentInfo,
@@ -624,6 +625,8 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         const permissions: PermissionRule[] = [...chosen.rules, ...(parent?.permissions ?? []).map((r) => ({ ...r }))]
         // P63: interactive tools (question forms) would wait forever in a session nobody sees.
         for (const tool of CHILD_DENIED_INTERACTIVE_TOOLS) permissions.push({ action: tool, resource: "*", effect: "deny" })
+        // X33: no reaching other sessions (opencode 2.6 cross-session tools); the orchestrator stays the only channel.
+        for (const tool of CHILD_DENIED_CROSS_SESSION_TOOLS) permissions.push({ action: tool, resource: "*", effect: "deny" })
         for (const tool of denied) permissions.push({ action: tool, resource: "*", effect: "deny" })
         permissions.push({ action: SUBMIT_TOOL_NAME, resource: "*", effect: schema ? "allow" : "deny" })
 

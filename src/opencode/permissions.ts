@@ -100,6 +100,18 @@ export async function effectiveSessionRules(
 /** Tools denied in every workflow child: they wait on the user in a session the user never sees. */
 export const CHILD_DENIED_INTERACTIVE_TOOLS = ["question"] as const
 
+/**
+ * X33: opencode 2.6's cross-session tools (`core/src/tool/plugin/cross-session.ts`, namespace
+ * `opencode.session`), denied in every workflow child. A child is a root session, so opencode's
+ * subagent depth limit never stops it, and with these tools it could prompt other sessions (the
+ * orchestrator's included) or start new ones outside the workflow. opencode hides a tool whose
+ * permission key (`options.permission ?? id`, the id being the effective name: namespace dots become
+ * `_`, `core/src/tool/runtime.ts` effectiveName) is denied for every resource (`core/src/tool.ts`
+ * snapshot, `isActionDenied`). Rules for an action no tool uses are inert, so older hosts are
+ * unaffected. The `subagent` tool is left alone.
+ */
+export const CHILD_DENIED_CROSS_SESSION_TOOLS = ["opencode_session_create", "opencode_session_prompt"] as const
+
 export const CHILD_ASK_DENIED_MESSAGE =
   "workflow agents cannot ask for approval: this workflow agent runs in a background session the user " +
   "does not see, so the request was denied. Continue without it, or report that it is needed in your reply."

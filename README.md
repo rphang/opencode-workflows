@@ -650,7 +650,9 @@ Also:
 - **Agents get your permissions, never more.** Each child session copies the parent session's rules
   and runs as the parent's current agent, so Plan mode's edit ban still applies. With a different
   `agentType`, the parent agent's deny and ask rules are added on top. In every child, `workflow`,
-  `workflow_control`, `workflow_submit` and `question` are denied, and any "ask" becomes "deny".
+  `workflow_control`, `workflow_submit` and `question` are denied, and any "ask" becomes "deny". On
+  opencode 2.6+, the cross-session tools (`opencode.session.create` and `.prompt`) are denied too, so
+  an agent cannot prompt your session or others.
 - **`scriptPath` reads only files you could read anyway**: the project, this session's runs and the
   personal workflows directory, plus directories your `external_directory` rules allow. Anything else
   raises opencode's usual approval prompt on the `workflow` tool call (opencode 2.3+), where "always"

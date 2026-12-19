@@ -15,6 +15,13 @@ may contain breaking changes.
   session's model. Before, children always got the parent's model. `effort` applies to whichever
   model wins.
 
+### Security
+
+- Workflow agents can no longer use opencode 2.6's cross-session tools (`opencode.session.create`
+  and `opencode.session.prompt`). Children are top-level sessions, so opencode's subagent depth
+  limit never stopped them, and they could prompt the orchestrator's session or start sessions
+  outside the workflow. The `subagent` tool is unchanged. The rules have no effect on older hosts.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
