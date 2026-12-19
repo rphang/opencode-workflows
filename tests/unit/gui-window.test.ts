@@ -94,6 +94,7 @@ function fakeHost(opts: { tabs?: TabInfo[]; current?: string; sessions?: Record<
   const subs: { prefix: string; options: any; cb: (e: ServerEvent) => void }[] = []
   const connected: ((up: boolean) => void)[] = []
   const tabsChanged: (() => void)[] = []
+  const routedChanged: ((session: { id: string; directory: string; version: number } | undefined) => void)[] = []
   const disposing: (() => void)[] = []
   const focus: ((f: boolean) => void)[] = []
   let fires = 0
@@ -137,6 +138,7 @@ function fakeHost(opts: { tabs?: TabInfo[]; current?: string; sessions?: Record<
           return tab ? { id, directory: tab.directory, version: 1 } : null
         },
         Routed: () => (state.routed ? { id: state.routed, directory: DIR, version: 1 } : null),
+        RoutedChanged: { Connect: (cb) => void routedChanged.push(cb) },
       },
       Tabs: {
         List: () => state.tabs,
@@ -193,6 +195,7 @@ function fakeHost(opts: { tabs?: TabInfo[]; current?: string; sessions?: Record<
     emit,
     connect: (up: boolean) => connected.forEach((cb) => cb(up)),
     tabsChanged: () => tabsChanged.forEach((cb) => cb()),
+    routedChanged: () => routedChanged.forEach((cb) => cb(state.routed ? { id: state.routed, directory: DIR, version: 1 } : undefined)),
     dispose: () => disposing.forEach((cb) => cb()),
     setFocus: (f: boolean) => focus.forEach((cb) => cb(f)),
     fires: () => fires,
@@ -287,6 +290,20 @@ describe("desktop companion host wiring (X28–X30)", () => {
     expect(pill(h)!.label).toBe("wf 0/2 · 2.0k · $0")
     h.emit({ type: "rpc.dynamic-workflows.delta", serverId: "http://elsewhere", directory: DIR, data: { seq: 4, runs: [run({ cost: 5 })], agents: [] } })
     expect(pill(h)!.label).toBe("wf 0/2 · 2.0k · $0")
+  })
+
+  test("X28 the desktop app's own event shape: a bare payload with no Location on the event routes by the runs' directory", async () => {
+    // opencode 2.6's desktop host builds each Server.OnEvent value from type, data, serverId and server
+    // only: no `directory`, no {location, data} envelope.
+    const h = await started()
+    h.emit({ type: "rpc.dynamic-workflows.delta", serverId: "local", data: { seq: 2, epoch: null, runs: [run({ agents: { total: 2, done: 1, running: 1, queued: 0 } })], agents: [] } })
+    expect(pill(h)!.label).toBe("wf 1/2 · 0 · $0")
+    // The same bare shape from another Location of that server changes nothing here.
+    h.emit({ type: "rpc.dynamic-workflows.delta", serverId: "local", data: { seq: 3, epoch: null, runs: [run({ directory: "/elsewhere", tokens: 9000 })], agents: [] } })
+    expect(pill(h)!.label).toBe("wf 1/2 · 0 · $0")
+    const fin = { runId: "wf_ab12", parentSessionID: S, directory: DIR, workflowName: "deep-research", status: "completed", agents: 2, tokens: 1000, cost: 0.5, durationMs: 1000 }
+    h.emit({ type: "rpc.dynamic-workflows.finished", serverId: "local", data: fin })
+    expect(h.notified).toHaveLength(1)
   })
 
   test("X29 stop confirms (destructive) and calls `control` on the run's server and Location, then toasts the answer and resyncs", async () => {
@@ -396,6 +413,47 @@ describe("desktop companion host wiring (X28–X30)", () => {
     expect(h.pills[0]!.show({ sessionId: S, directory: DIR })).toBeNull()
     const line = texts(h.panels[0]!.render(view, { sessionId: S, directory: DIR, width: 420 }) as Node)
     expect(line.some((s) => s?.startsWith("workflows RPC unavailable"))).toBe(true)
+  })
+
+  test("X28 a sync that gave up tries again when the user switches tab or session; a ready one does not", async () => {
+    const h = fakeHost()
+    const unavailable = () => ({ ok: false, status: 400, json: { type: "rpc.unavailable", message: "RPC is unavailable" }, text: "" })
+    const answer = h.state.answer
+    h.state.answer = unavailable
+    const c = manualClock()
+    setup(h.host, ui, c.clock)
+    for (let i = 0; i < 8; i++) {
+      await flush()
+      c.advance(5000)
+    }
+    await flush()
+    const lists = () => h.calls.filter((x) => x.method === "list").length
+    const gaveUp = lists()
+    expect(h.pills[0]!.show({ sessionId: S, directory: DIR })).toBeNull()
+    // The plugin has loaded meanwhile: switching tabs retries, and the pill comes back.
+    h.state.answer = answer
+    h.tabsChanged()
+    await flush()
+    expect(lists()).toBe(gaveUp + 1)
+    expect(h.pills[0]!.show({ sessionId: S, directory: DIR })!.label).toBe("wf 0/2 · 0 · $0")
+    // Ready now: another switch (tab or routed session) does not call `list` again.
+    h.tabsChanged()
+    h.routedChanged()
+    await flush()
+    expect(lists()).toBe(gaveUp + 1)
+    // Give up again, then route another session of that Location: that retries too.
+    h.state.answer = unavailable
+    h.emit({ type: "plugin.updated", serverId: "local", data: {} })
+    for (let i = 0; i < 8; i++) {
+      await flush()
+      c.advance(5000)
+    }
+    await flush()
+    const again = lists()
+    h.state.answer = answer
+    h.routedChanged()
+    await flush()
+    expect(lists()).toBe(again + 1)
   })
 
   test("X30 a finished run notifies through Notifications.Notify (dedupe id, parent session and server); only a focused window toasts too", async () => {

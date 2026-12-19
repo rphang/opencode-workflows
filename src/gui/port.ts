@@ -100,6 +100,8 @@ export interface Services {
   Sessions: {
     Get(sessionId: string, server?: string): SessionInfo | null
     Routed(): SessionInfo | null
+    /** Fires as this window routes another session, or none. */
+    readonly RoutedChanged: Signal<[SessionInfo | undefined]>
   }
   Tabs: {
     List(): TabInfo[]

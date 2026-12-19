@@ -3,6 +3,8 @@
 //   calls  list / control   → Server.RpcAsync(id, method, input, {server, directory})
 //   events delta / finished → one Server.OnEvent("rpc.dynamic-workflows.", {server: "*"}) subscription,
 //                             routed by the event's server to that server's syncs
+// A sync that gave up (plugin missing there) retries on a reconnect, `plugin.updated`, any delta, and
+// when the user switches tab or routed session.
 //
 // State, all created here (no module state): one TreeSync (src/client/sync.ts) per server and Location
 // that an open tab needs, pruned as tabs close; and per-tab view state (folds, scope, selection) keyed by
@@ -200,7 +202,17 @@ export function setup<N>(ctx: Host<N>, ui: Ui<N>, clock: Clock = hostClock): voi
     reconcile()
     refreshServer(currentServer())
   })
-  Tabs.Changed.Connect(() => reconcile())
+  /** The user moved to another tab or session: syncs follow, and the routed one retries if it gave up. */
+  const onNavigate = () => {
+    if (disposed) return
+    reconcile()
+    const routed = Sessions.Routed()
+    if (!routed?.id || !routed.directory) return
+    const e = entryOf(targetOf(currentServer(), routed.id, routed.directory))
+    if (e && (e.sync.state === "unavailable" || e.sync.state === "error")) void e.sync.refresh()
+  }
+  Tabs.Changed.Connect(onNavigate)
+  Sessions.RoutedChanged.Connect(onNavigate)
   ctx.FocusChanged.Connect((f) => {
     focused = f
   })
