@@ -82,9 +82,11 @@ Never run live tests against your real opencode data or config. Use an isolated 
 repo (`.sandbox/` is git-ignored):
 
 ```sh
+# OPENCODE_TEST_HOME: else opencode also loads this repo's AGENTS.md;
+# CLAUDE_CONFIG_DIR: else the plugin loads your ~/.claude/workflows (P53)
 export XDG_DATA_HOME=$PWD/.sandbox/data XDG_CONFIG_HOME=$PWD/.sandbox/config \
        XDG_STATE_HOME=$PWD/.sandbox/state XDG_CACHE_HOME=$PWD/.sandbox/cache \
-       OPENCODE_TEST_HOME=$PWD/.sandbox   # else opencode also loads this repo's AGENTS.md
+       OPENCODE_TEST_HOME=$PWD/.sandbox CLAUDE_CONFIG_DIR=$PWD/.sandbox/claude
 npx opencode2 run --standalone --auto --format json -m openai/gpt-5.4-mini "..."
 ```
 

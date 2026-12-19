@@ -186,6 +186,11 @@ describe("harness: isolation", () => {
     // opencode walks up from the project to the home dir for AGENTS.md files; OPENCODE_TEST_HOME moves that home.
     expect(env.OPENCODE_TEST_HOME).toBe(SANDBOX)
   })
+
+  test("P53 sandboxEnv points CLAUDE_CONFIG_DIR into the sandbox (the user's real ~/.claude/workflows is never loaded)", () => {
+    const env = sandboxEnv()
+    expect(env.CLAUDE_CONFIG_DIR).toBe(join(SANDBOX, "e2e-claude"))
+  })
 })
 
 describe("harness: retry decision", () => {

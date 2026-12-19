@@ -29,6 +29,8 @@ set to enable the suites (`OPENAI_API_KEY=unused`).
   up to the home directory (or to the project root when the project is outside home), so a sandbox
   inside this repo would otherwise give the live models this repo's contributor `AGENTS.md`. With the
   home moved to `.sandbox`, the walk stops there. Never put an `AGENTS.md` in `.sandbox/` itself.
+  It sets `CLAUDE_CONFIG_DIR=.sandbox/e2e-claude` too, so the plugin never loads your own Claude
+  Code workflows from `~/.claude/workflows/` (P53).
 - **Project.** `createProject(name, files)` makes a fresh `git init` repo under
   `.sandbox/e2e-<name>-<ts>`. The plugin is loaded from
   `.opencode/plugins/workflows.js`, which contains one line:
