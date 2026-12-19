@@ -240,6 +240,7 @@ describe("GUI entry (desktop app companion, X28–X30)", () => {
         OnEvent: () => sig(),
         Connected: sig(),
         Changed: sig(),
+        RoutedChanged: sig(),
         Current: () => "local",
         Routed: () => null,
         List: () => [],
