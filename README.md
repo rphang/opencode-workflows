@@ -117,11 +117,11 @@ run (6 agents, under a minute) is in [`demo/DEMO-OUTPUT.md`](demo/DEMO-OUTPUT.md
 - **Safe by default.** Workflows start only when you opt in. Scripts run in a sandbox with no
   filesystem, network or shell. Agents inherit your permission rules and never get more.
 - **Tested for parity.** 60 behaviors are each tracked against Claude Code in
-  [`docs/PARITY.md`](docs/PARITY.md), and each has at least one test. The 32 extensions beyond
-  Claude Code (`X01`–`X32`: per-agent retries, steering, the live progress tree, per-agent models, the per-agent
+  [`docs/PARITY.md`](docs/PARITY.md), and each has at least one test. The 33 extensions beyond
+  Claude Code (`X01`–`X33`: per-agent retries, steering, the live progress tree, per-agent models, the per-agent
   failure summary and outputs, idle-boundary steering and schema nudges, the freeform
-  `workflow_script` tool, the TUI agent dialog and sidebar, waiting for background subagents, and the desktop app
-  companion) are specified and tested there the same way.
+  `workflow_script` tool, the TUI agent dialog and sidebar, waiting for background subagents, children cut
+  off from other sessions, and the desktop app companion) are specified and tested there the same way.
 
 ## Requirements
 
@@ -599,11 +599,11 @@ that check it:
 | ADAPTED | 1 | Same purpose, reached another way |
 | N/A | 1 | Cannot be done as an opencode plugin |
 
-The same file specifies the 32 extensions (status `EXT`, `X01`–`X32`): per-agent retries, steering (including the
+The same file specifies the 33 extensions (status `EXT`, `X01`–`X33`): per-agent retries, steering (including the
 opencode 2.3 idle-boundary flush and schema nudges), the live progress tree and its RPC, the
 per-agent model display, the per-agent failure summary and outputs, the freeform `workflow_script`
-tool, the TUI agent dialog and sidebar, waiting for background subagents, and the desktop app
-companion.
+tool, the TUI agent dialog and sidebar, waiting for background subagents, children cut off from
+other sessions, and the desktop app companion.
 
 Most of the gaps come from one limit of opencode's plugin API: **a plugin cannot create a child
 session with a `parentID`**. So workflow agents aren't nested under your session in the UI, and

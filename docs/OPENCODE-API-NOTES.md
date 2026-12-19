@@ -50,8 +50,8 @@ The plugin's unit and parity suites pass against 2.6.4; the `GET` probes below w
 - **Cross-session tools and subagent depth** (#70264, #71503): default subagent nesting is 2 (the
   `general` agent may spawn subagents), and `opencode.session.create` / `opencode.session.prompt`
   are on by default in local sessions, so a model (a workflow agent included) can create and message
-  other sessions unless permissions deny those tools. Not re-checked against the plugin's agent
-  permission rules.
+  other sessions unless permissions deny those tools. The plugin denies both tools in every workflow
+  child (X33; see "Namespaced tools and their permission key").
 - **TUI.** OpenTUI 0.9.18 (`@opentui/solid` drops `TextareaProps.onKeyPress`); `dist/tui.js` needs no
   change.
 

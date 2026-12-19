@@ -374,6 +374,34 @@ describe("README accuracy", () => {
     expect(listed).toEqual(degraded)
   })
 
+  test("every extension count and `X01`–`Xnn` range matches the EXT rows of PARITY.md", () => {
+    const ext = [...parity.matchAll(/^\|\s*(X\d{2})\s*\|/gm)].map((m) => m[1]!)
+    expect(ext.length).toBeGreaterThan(30)
+    const last = ext.sort().at(-1)!
+    const counts = [...readme.matchAll(/(\d+) extensions/g)].map((m) => Number(m[1]))
+    const ranges = [...readme.matchAll(/`X01`–`(X\d{2})`/g)].map((m) => m[1]!)
+    expect(counts.length).toBeGreaterThan(0)
+    expect(ranges.length).toBeGreaterThan(0)
+    expect(new Set(counts)).toEqual(new Set([ext.length]))
+    expect(new Set(ranges)).toEqual(new Set([last]))
+  })
+
+  test("every live e2e run (CI workflows, CONTRIBUTING) builds first, so the X28 desktop check runs on a fresh dist/", () => {
+    const dir = join(ROOT, ".github", "workflows")
+    const live = readdirSync(dir)
+      .map((f) => [f, readFileSync(join(dir, f), "utf8")] as const)
+      .filter(([, y]) => /bun test tests\/e2e(?:\/commands\.test\.ts)? --timeout/.test(y))
+    expect(live.map(([f]) => f).sort()).toEqual(["canary.yml", "e2e.yml"])
+    for (const [f, y] of live) {
+      const build = y.indexOf("npm run build")
+      expect({ f, build: build >= 0 && build < y.search(/bun test tests\/e2e/) }).toEqual({ f, build: true })
+    }
+    const contributing = readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8")
+    const steps = contributing.split("\n").filter((l) => /OPENCODE_E2E=1 .*tests\/e2e/.test(l))
+    expect(steps.length).toBeGreaterThan(0)
+    for (const step of steps) expect(step).toMatch(/npm run build && OPENCODE_E2E=1/)
+  })
+
   test("has the user-facing sections", () => {
     for (const h of ["## Install", "## Usage", "## Script API", "## Environment variables", "## Security model", "## Troubleshooting", "## Development"]) {
       expect(readme).toContain(h)

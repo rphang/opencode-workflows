@@ -53,6 +53,8 @@ may contain breaking changes.
   against the newer installed types cannot do.
 - The canary opens one rolling issue for failing opencode releases, and fails when opencode refuses
   the desktop part (a `legacy Electron .cjs GUI bundle` or `./gui-experimental` warning in its logs).
+  The weekly live e2e workflow now builds the package first, so its desktop part check runs there
+  too (it is skipped without `dist/gui/`).
 
 ### Fixed
 
