@@ -192,7 +192,7 @@ Each run's transcript directory (`<data dir>/<sessionID>/<runId>/`) holds:
 | File | Content |
 |---|---|
 | `script.js` | The script that ran. |
-| `journal.jsonl` | One line per finished agent, in completion order, with its return value or error, plus one `{"type":"message"}` line per steering message an agent accepted. A resumed run journals its cached agents again; the last line for an index wins. |
+| `journal.jsonl` | One line per finished agent, in completion order, with its return value or error, plus one `{"type":"message"}` line per steering message an agent accepted. A resumed run journals its cached agents again, in the order it hands them back; the last line for an index wins. |
 | `run.json` | The run summary, including the result. |
 | `agents/<i>.json` | Each agent's full record: prompt, result, error, usage, model, child `sessionID`, steering messages, and `workflow` / `threw` / `cachedFrom` when they apply. |
 
@@ -203,8 +203,14 @@ full with `agent: "3"` or its label). The directory is outside the project, so a
 
 Relaunch with `{ scriptPath, resumeFromRunId }` after a stop, a failure or a script edit. The run
 replays in agent **start** order. The longest unchanged prefix of finished `agent()` calls (same
-prompt and options) returns cached results at once. The first changed, failed or unfinished call,
-and every call after it, runs live. Same script and same args give a 100% cache hit.
+prompt and options) returns cached results without running anything. The first changed, failed or
+unfinished call, and every call started after it, runs live.
+
+Cached results come back to the script in the order the earlier run finished them. So an unedited
+script starts its agents in the same order again, also when the agents of `pipeline()` items or
+`parallel()` tasks finished out of order. Same script and same args give a 100% cache hit. If an
+edit means the script no longer starts an agent that finished early last time, the run waits half a
+second, then hands back the results it holds and goes on.
 
 A resume is refused while agents from the stopped run are still running. Resuming an unknown run, or
 one with no finished agents, fails with `nothing to resume`.
