@@ -7,7 +7,7 @@
 
 import { totalTokens, type AgentRecord, type AgentStatus, type Json, type PhaseSummary, type RunStatus, type RunSummary } from "../types.ts"
 import type { ActivityKind, AgentActivity } from "./activity.ts"
-import { shownModel } from "./format.ts"
+import { shownModel } from "./units.ts"
 
 export interface PhaseView {
   title: string
