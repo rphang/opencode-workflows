@@ -179,7 +179,8 @@ generic message). The idle hook, freeform input and background-subagent waits we
   ```
   - `model` is `{providerID, id, variant?}`. If you omit it, the child does **not** inherit the
     parent's model. It gets opencode's default (a free `opencode/*` model), and `get()` shows no
-    `model` field. So the runner always passes the parent's model explicitly (P25).
+    `model` field. So the runner always passes a model explicitly: `opts.model`, else the `agentType`
+    agent's own `model` (`agent.get` → `Agent.Info.model`), else the parent's model (P25, P27).
   - A `variant` is stored as given, e.g. `{…, "variant":"high"}`. When no variant is given, opencode
     fills in `"default"`.
   - The plugin `create` has no `parentID` *(source: plugin/host.ts)*. The default `location` is the
@@ -369,6 +370,17 @@ installed from a local registry into an isolated sandbox (design: `docs/design/s
   approvals *(source: permission.ts `evaluateInput`)*. Both the permission service and the hook
   registry are **per location**, so only the plugin instance loaded for the child's location sees
   its evaluations, and `ctx.permission.list({sessionID})` only lists requests in that location.
+- **Namespaced tools and their permission key (2.6.4)** *(source)*. A tool registered with
+  `options.namespace` gets the id `<namespace with "." → "_">_<name>` (`tool/runtime.ts`
+  `effectiveName`). A request's tool list is built from the agent rules followed by the session's
+  `permissions` (`session/context.ts`), and a tool is dropped when its key
+  (`options.permission ?? id`) is denied for every resource (`tool.ts` `snapshot`; Code Mode's
+  `check` filters the same way). The 2.6 cross-session tools (`tool/plugin/cross-session.ts`,
+  namespace `opencode.session`, only when `environment.local`) are therefore keyed
+  `opencode_session_create` and `opencode_session_prompt`, and do no permission check of their own.
+  Their only guard is the subagent depth limit (`session/subagent-depth.ts`), which returns at once
+  for a session without `parentID`, so it never applies to plugin children. The runner denies both
+  keys in every child (X33).
 
 ## Plugin lifetime *(source)*
 

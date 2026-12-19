@@ -45,6 +45,44 @@ describe("P60 no nested launches", () => {
   })
 })
 
+describe("X33 children cannot reach other sessions (opencode 2.6 cross-session tools)", () => {
+  test("X33 opencode_session_create and opencode_session_prompt are denied in every child, after inherited rules", async () => {
+    const p = await h.setup({
+      real: true,
+      fake: {
+        parent: {
+          permissions: [
+            { action: "opencode_session_create", resource: "*", effect: "allow" },
+            { action: "opencode_session_*", resource: "*", effect: "allow" },
+          ],
+        },
+      },
+    })
+    await p.call({ script: script(`return await parallel([() => agent("a"), () => agent("b", { schema: { type: "object" } })])`) })
+    await p.notification(0)
+    expect(p.fake.calls.create.length).toBe(2)
+    for (const c of p.fake.calls.create) {
+      for (const action of ["opencode_session_create", "opencode_session_prompt"]) {
+        expect(evaluatePermission(action, "*", c.permissions)).toBe("deny")
+        expect(c.permissions).toContainEqual({ action, resource: "*", effect: "deny" })
+      }
+      const allowAt = c.permissions.findLastIndex((r: any) => r.action.startsWith("opencode_session") && r.effect === "allow")
+      const denyAt = c.permissions.findIndex((r: any) => r.action.startsWith("opencode_session") && r.effect === "deny")
+      expect(denyAt).toBeGreaterThan(allowAt)
+    }
+  })
+
+  test("X33 the normal subagent tool and other tools stay as the parent's rules leave them", async () => {
+    const p = await h.setup({ real: true })
+    await p.call({ script: script(`return await agent("a")`) })
+    await p.notification(0)
+    const perms = p.fake.calls.create[0].permissions as any[]
+    expect(evaluatePermission("subagent", "explore", perms)).toBe("ask") // no rule: the agent's own rules decide
+    expect(perms.some((r) => r.action === "subagent" || r.action === "*")).toBe(false)
+    expect(evaluatePermission("opencode_session_search", "*", perms)).toBe("ask")
+  })
+})
+
 describe("P61 inherited permissions", () => {
   test("P61 DEGRADED: child sessions get the parent's permission rules copied at create time", async () => {
     const parentRules = [
@@ -63,7 +101,11 @@ describe("P61 inherited permissions", () => {
     await p.call({ script: script(`return await agent("a")`) })
     await p.notification(0)
     const perms = p.fake.calls.create[0].permissions as any[]
-    expect(perms.every((r) => ["workflow", "workflow_control", "workflow_submit", "question"].includes(r.action))).toBe(true)
+    expect(
+      perms.every((r) =>
+        ["workflow", "workflow_control", "workflow_submit", "question", "opencode_session_create", "opencode_session_prompt"].includes(r.action),
+      ),
+    ).toBe(true)
   })
 })
 
@@ -164,8 +206,12 @@ describe("P61 agent inheritance and agentType restrictions", () => {
     await p.call({ script: script(`return await agent("a")`) })
     await p.notification(0)
     expect(p.fake.calls.create[0].agent).toBe("build")
-    // Only the plugin's own denies (P60 workflow tools, P63 question): nothing copied from the agent.
-    expect(p.fake.calls.create[0].permissions.every((r: any) => r.action.startsWith("workflow") || r.action === "question")).toBe(true)
+    // Only the plugin's own denies (P60 workflow tools, P63 question, X33 cross-session tools): nothing copied from the agent.
+    expect(
+      p.fake.calls.create[0].permissions.every(
+        (r: any) => r.action.startsWith("workflow") || r.action === "question" || r.action.startsWith("opencode_session_"),
+      ),
+    ).toBe(true)
   })
 
   test("P61 agentType naming a primary-mode agent is refused (agent() returns null, no child session)", async () => {

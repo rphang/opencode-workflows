@@ -96,7 +96,7 @@ Runs one subagent: an opencode child session titled `[wf:<runId>] <label>`.
 | `schema` | A JSON Schema with `{ type: 'object', properties: {…} }` at the root. The agent submits its answer through the `workflow_submit` tool, which validates it and asks for a retry on mismatch. After `MAX_STRUCTURED_OUTPUT_RETRIES` failed attempts (default 5), `agent()` throws with the last validation error. A schema that contradicts itself (for example a `required` key ruled out by `additionalProperties: false`) throws before the agent starts. |
 | `label` | Display label in the progress view and the child session title. |
 | `phase` | Put this agent in a progress group explicitly. Prefer it inside `pipeline()`/`parallel()` stages, where the global `phase()` state races between concurrent stages. |
-| `model` | `'provider/model'`. Default: the parent session's model. |
+| `model` | `'provider/model'`. Default: the `agentType` agent's own model when its definition sets one, else the parent session's model. |
 | `effort` | `'low'`, `'medium'`, `'high'`, `'xhigh'` or `'max'`. Mapped to a model variant when the model has one, otherwise ignored with a warning. |
 | `isolation` | `'worktree'` runs the agent in a fresh git worktree, removed afterwards if unchanged. Expensive: use it only when agents edit files in parallel. Needs git and a git repo. |
 | `agentType` | Run as a specific opencode subagent (agent id) instead of the parent's agent. Works with `schema`. An unknown id, a primary agent (such as `build` or `plan`) or one your `subagent` permission denies makes the call resolve to `null`. The parent agent's deny and ask rules still apply. |

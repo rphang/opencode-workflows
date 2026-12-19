@@ -29,6 +29,20 @@ may contain breaking changes.
   stages started in another order on the relaunch, so completed agents ran again (Claude Code fixed
   the same bug in v2.1.305). Cached results now come back to the script in the order the earlier
   run finished them. The journal format is unchanged, so earlier runs resume the same way.
+- An `agentType` agent whose opencode definition sets a `model` now runs on that model, as Claude
+  Code subagents do. The order is the script's `model`, then the agent's own model, then the parent
+  session's model. Before, children always got the parent's model. `effort` applies to whichever
+  model wins.
+- On opencode 2.6+, an agent whose child session is deleted while it runs now fails with
+  `agent session <id> was deleted while the agent ran` and is not retried. Before, it failed with
+  a generic error that `retries` could repeat.
+
+### Security
+
+- Workflow agents can no longer use opencode 2.6's cross-session tools (`opencode.session.create`
+  and `opencode.session.prompt`). Children are top-level sessions, so opencode's subagent depth
+  limit never stopped them, and they could prompt the orchestrator's session or start sessions
+  outside the workflow. The `subagent` tool is unchanged. The rules have no effect on older hosts.
 
 ## [0.5.0] - 2026-12-13
 

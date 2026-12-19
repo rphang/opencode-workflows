@@ -113,7 +113,8 @@ workflow result).
   - \`agentType\`: run as a specific opencode subagent (agent id) instead of the parent's own agent;
     composes with \`schema\`. Primary agents (e.g. \`build\`, \`plan\`), unknown ids and agents the
     session's \`subagent\` permission denies make that \`agent()\` call fail (null). The child keeps the
-    parent agent's deny/ask rules, so e.g. Plan mode's edit ban still applies.
+    parent agent's deny/ask rules, so e.g. Plan mode's edit ban still applies. An agent whose definition
+    sets a model runs on it unless \`model\` is given.
   - \`retries\`: 0 to 5. An agent that dies on a terminal API error runs again in a new session, up to
     this many more times, with a growing pause between attempts; it resolves to the first success, else
     null. Only retry work that is safe to repeat. An earlier attempt may already have made changes.
