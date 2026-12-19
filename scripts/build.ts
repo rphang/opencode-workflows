@@ -3,10 +3,9 @@
 //                   package.json and installed next to the plugin: psychoscript, acorn, ajv)
 //   dist/tui.js     the TUI companion (live progress tree), precompiled Solid JSX with every
 //                   host-provided module external (scripts/build-tui.ts)
-//   dist/gui-experimental.cjs
-//                   the desktop app companion (pill, side panel tree, finish notice): one CommonJS
-//                   file built with opencode's Vite preset, app-provided modules external
-//                   (scripts/build-gui.ts)
+//   dist/gui/       the desktop app companion (pill, side panel tree, finish notice) as a Psychoscript
+//                   GUI plugin folder: plugin.toml, init.js (one CommonJS ES2021 file, host modules
+//                   external), locales/ and icons/ (scripts/build-gui.ts)
 //   dist/*.d.ts     type declarations emitted by tsc from tsconfig.build.json
 //
 // The bundle targets Node-compatible ESM (node: builtins only, no Bun APIs), so it loads both in
@@ -45,7 +44,7 @@ for (const output of result.outputs) console.log(`built ${path.relative(root, ou
 try {
   const tui = await buildTui(dist)
   console.log(`built ${path.relative(root, tui)}`)
-  const gui = await buildGui(path.join(dist, "gui-experimental.cjs"))
+  const gui = await buildGui(path.join(dist, "gui"))
   console.log(`built ${path.relative(root, gui)}`)
 } catch (e) {
   console.error(e instanceof Error ? e.message : e)

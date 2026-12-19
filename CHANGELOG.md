@@ -31,6 +31,21 @@ may contain breaking changes.
   another global now points at the script line that called it.
 - The plugin warms the interpreter up once when it starts, so later runs stay fast in a long-lived
   opencode process.
+- **Breaking: the desktop app part needs opencode 2.6.** opencode 2.6 replaced the Electron desktop
+  app with a native one that runs GUI plugins as Psychoscript `plugin.toml` folders and ignores the old
+  `.cjs` bundle. The companion (composer pill, tree panel, `/wf`, finish notice) is now such a plugin:
+  `./gui-experimental` points at `dist/gui/plugin.toml` (plugin contract 1.21, capability
+  `server-write`). On opencode 2.5 and earlier the desktop app shows none of it; the server and TUI
+  parts still support `>=2.4.0 <3`. The 2.6 port is tested against a fake host and the server's
+  `GET /api/plugin/gui`, but not yet in the desktop app itself.
+- The desktop app asks you to trust the plugin's GUI part (its capabilities) once per release, and loads
+  it only from its own local server.
+- A run's finish notice is a system notification while the app's window is not in front, and a toast
+  in the window in front.
+- Updated the build and test environment to opencode 2.6.4 and OpenTUI 0.9.18; the GUI build no
+  longer uses Vite. `npm run typecheck` checks the desktop part as its own program.
+- The canary opens one rolling issue for failing opencode releases, and fails when opencode refuses
+  the desktop part (a `legacy Electron .cjs GUI bundle` or `./gui-experimental` warning in its logs).
 
 ### Fixed
 

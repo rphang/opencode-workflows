@@ -58,7 +58,7 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Typecheck
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Unit and parity tests
         run: npx bun test tests/unit tests/parity

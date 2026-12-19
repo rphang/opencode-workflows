@@ -15,7 +15,7 @@ Requirements: Node.js 22 or newer, npm, and git. Bun does not need to be install
 git clone https://github.com/rphang/opencode-workflows.git
 cd opencode-workflows
 npm ci
-npx tsc --noEmit                        # type-check (must stay clean)
+npm run typecheck                       # type-check, root and src/gui (must stay clean)
 npm test                                # unit + parity suites (npx bun test tests/unit tests/parity)
 npm run build                           # bundle into dist/ (what npm ships)
 ```
@@ -52,7 +52,7 @@ This project uses TDD. For every change:
 
 1. Write or extend a test that fails for the right reason.
 2. Make the change.
-3. Run `npx tsc --noEmit` and `npm test`. Never open a PR with red tests.
+3. Run `npm run typecheck` and `npm test`. Never open a PR with red tests.
 
 ## Test suites
 
@@ -86,8 +86,8 @@ DEGRADED and N/A items are also summarized in the README's Limitations section.
 ## Testing against a new opencode version
 
 The `@opencode/*` devDependencies (types, the CLI for the e2e suites, the TUI/GUI SDK) follow one
-opencode release (2.5.1); `engines.opencode` and the optional peer say which hosts are expected to
-work (`>=2.4.0 <3`). The plugin's runtime does not depend on opencode packages: scripts run on
+opencode release (2.6.4); `engines.opencode` and the optional peer say which hosts are expected to
+work (`>=2.4.0 <3`; the desktop app part needs 2.6). The plugin's runtime does not depend on opencode packages: scripts run on
 `psychoscript`, pinned exactly. Two things watch for new versions:
 
 - **The canary workflow** (`.github/workflows/canary.yml`) runs daily. When opencode publishes a newer
@@ -100,7 +100,7 @@ work (`>=2.4.0 <3`). The plugin's runtime does not depend on opencode packages: 
    to that release's catalog), then run `npm install`.
 2. Read opencode's changelog for plugin API, session, permission, worktree and TUI/GUI changes.
    Compare it with the verified API notes in `AGENTS.md` and `docs/OPENCODE-API-NOTES.md`.
-3. Run `npx tsc --noEmit` and `npm test`. Type errors usually point at API changes.
+3. Run `npm run typecheck` and `npm test`. Type errors usually point at API changes.
 4. Run the full live suite: `OPENCODE_E2E=1 npx bun test tests/e2e --timeout 600000`. It covers
    plugin loading, background delivery, resume, worktrees, stop and the commands.
 5. Re-check the DEGRADED and N/A rows in `docs/PARITY.md`: a new opencode API may allow a FULL

@@ -1,10 +1,59 @@
 # opencode plugin API: verified facts for the workflow runner
 
-The sections after the first were observed live on opencode **2.0.15** (`npx opencode2 run --standalone`) using
+The sections after the `Changes in …` ones were observed live on opencode **2.0.15** (`npx opencode2 run --standalone`) using
 the throwaway plugins in `tests/e2e/spikes/` (`explore.js`, `runner-live.ts`), unless it is marked
 *(source)*, which means it was read from the v2 branch of `anomalyco/opencode` (`packages/core/src`).
-The fake in `tests/helpers/fake-opencode-ctx.ts` mirrors these shapes. The first section lists what
-changed in **2.3.0** (the current pin).
+The fake in `tests/helpers/fake-opencode-ctx.ts` mirrors these shapes. The first sections list what
+changed in later releases (the current pin is **2.6.4**).
+
+## Changes in 2.6.x (2.6.4) *(release notes, plugin types and a live `serve` probe; desktop app not run)*
+
+Read from the 2.6.0–2.6.4 release notes and the `@opencode/plugin` / `@opencode/client` 2.6.4 types.
+The plugin's unit and parity suites pass against 2.6.4; the `GET` probes below were run against
+`opencode serve` 2.6.4 in a sandbox (no model calls).
+
+- **Desktop app and GUI plugins (breaking).** The desktop app left Electron/SolidJS for a native app
+  (Rune). GUI plugins are now Psychoscript plugin folders: the `./gui-experimental` export names a
+  `plugin.toml` (`id`, `name`, `version`, `contract`, `entry`, `capabilities`, …; schema in
+  `@opencode/plugin/gui-experimental/plugin.schema.json`) whose `entry` is plain CommonJS JavaScript
+  run in the app's script VM: ES2021, `require("@opencode/plugin")` and `require("@opencode/ui")`
+  only, `task`/`setTimeout`/`setInterval`/`console`, no `Buffer`, `process` or class fields.
+  `plugin.defineWindow(ctx => …)` registers contributions (`AddComposerPill`, `AddPanel`,
+  `AddCommand`, …) and reads services with `ctx.GetService(name)` (`Server.RpcAsync`,
+  `Server.OnEvent`, `Server.Resource`, `Tabs`, `Layout`, `Dialog`, `Toast`, `Notifications`, `I18n`).
+  Contract 1.21 is 2.6.0–2.6.3, 1.22 is 2.6.4 (`ui.tree`, `ui.progressBar`, `allServers`, the
+  `server-rpc` capability, `Sessions.SetOwner`, `session.row`/`composer.add` menus are 1.22-only).
+- **`Host.resolve(...).gui` is a union:** `{format: "psychoscript", manifest}` or
+  `{format: "legacy-cjs", file}`, plus `guiError?` when the export exists but cannot be used. The
+  server loads only the first; a `.cjs`/`.js` entry logs `legacy Electron .cjs GUI bundle is no
+  longer supported; migrate to Psychoscript plugin.toml`, a missing or non-manifest export
+  `ignoring invalid ./gui-experimental export`, a bad manifest `ignoring invalid or escaped …` /
+  `ignoring unreadable ./gui-experimental plugin.toml manifest`. These are warnings: the server and
+  TUI parts keep loading, so the canary scans the logs for them.
+- **`GET /api/plugin/gui?id=<id>`** (probed) answers `{data: {directory, manifest, revision,
+  options}}` with local paths (no more `code`), so the app loads GUI plugins only from its own local
+  sidecar; an unknown id is a 404 `PluginNotFoundError`. `GET /api/plugin` lists
+  `features: {server, tui, gui}`. The app asks the user to trust a package plugin's capabilities,
+  keyed by a SHA-256 of its files, so every release asks again.
+- **Plugin RPC over HTTP** (probed): `POST /api/rpc/<id>/<method>?location[directory]=…` with
+  `{input}` answers `{output}`; an unknown plugin is a 400 `{_tag: "RpcError", type:
+  "rpc.unavailable"}`, bad input a 400 `rpc.invalid_input`. The event stream (`GET /api/event`)
+  sends `{id, type, location?, data}` envelopes; the GUI's `Server.OnEvent` hands the plugin the
+  payload, and the companion also accepts the envelope.
+- **`experimental.step` session hook** (#70824): runs before each model step (and after a compaction
+  inside one) with `{sessionID, first, messages}`; messages pushed there are recorded before the step
+  as user messages without going through the inbox (they never wake the session or count as a
+  prompt). A candidate for steering delivery; the plugin does not use it yet.
+- **`SessionNotFoundError`** (#70874): Promise plugins now get the public
+  `{_tag: "SessionNotFoundError", sessionID, message}` (`isSessionNotFoundError` in `@opencode/client`)
+  instead of the internal `Session.NotFoundError`; `context.signal` is forwarded to Promise tools.
+- **Cross-session tools and subagent depth** (#70264, #71503): default subagent nesting is 2 (the
+  `general` agent may spawn subagents), and `opencode.session.create` / `opencode.session.prompt`
+  are on by default in local sessions, so a model (a workflow agent included) can create and message
+  other sessions unless permissions deny those tools. Not re-checked against the plugin's agent
+  permission rules.
+- **TUI.** OpenTUI 0.9.18 (`@opentui/solid` drops `TextareaProps.onKeyPress`); `dist/tui.js` needs no
+  change.
 
 ## psychoscript per opencode release *(source)*
 
@@ -155,7 +204,7 @@ generic message). The idle hook, freeform input and background-subagent waits we
   footer `actions` (#53009); a `sidebar.content` slot `{sessionID}`; a slot rendering a bare string
   throws. OpenTUI 0.8 still JSX-compiles only files outside `node_modules`, so `dist/tui.js` stays
   precompiled. GUI (desktop/web app) plugins are new and experimental (`./gui-experimental` export).
-- **GUI entry resolution:** `Host.resolve(...).gui` is the package's `./gui-experimental` export (or
+- **GUI entry resolution (2.3–2.5; replaced in 2.6, see above):** `Host.resolve(...).gui` is the package's `./gui-experimental` export (or
   `gui-experimental.cjs`/`.js` at the root of a directory without `exports`), and only a `.cjs`/`.js`
   file counts: the app evaluates it as CommonJS text (`new Function("require", "module", "exports",
   code)`) in each window and in its main process (window-only modules such as `solid-js` are inert

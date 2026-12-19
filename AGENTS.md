@@ -13,33 +13,40 @@ the repo).
 - **TDD.** Write or extend the failing test first, then the code, then run the tests. Never
   finish a change with red tests.
 - Run tests with `npx bun test <path>` (Bun is a devDependency; no global bun is needed).
-  `npm test` runs the unit and parity suites. `npx tsc --noEmit` must stay clean.
+  `npm test` runs the unit and parity suites. `npm run typecheck` (`tsc --noEmit` and the desktop
+  companion's `tsc -p src/gui`) must stay clean.
 - Do not add dependencies without discussing it first. Runtime dependencies: `psychoscript` (the
   script interpreter; 0.x, pinned exactly, each bump reviewed against the P15/P16 guard tests),
   `acorn`, `ajv`. `@opencode/plugin` is a devDependency and an optional peer (use **`import type`
   only** from it: the host provides it at runtime). The plugin no longer depends on `effect` or
   `@opencode/codemode`: opencode forces its own `effect` on every plugin module, so an interpreter
   built on effect broke whenever the two versions drifted; psychoscript's root entry imports no effect.
-  The `@opencode/*` devDependencies follow one opencode release (2.5.1); `engines.opencode` and the
-  peer range (`>=2.4.0 <3`) say which hosts are expected to work (opencode does not enforce them; the
-  daily canary workflow tests the latest release). The TUI build adds devDependencies only
-  (`@opentui/core`, `@opentui/solid` 0.9.13 and `solid-js` 1.9.17, opencode 2.5.1's catalog, with an
-  npm `overrides` for `solid-js` like opencode's own); the TUI provides them at runtime. The GUI
-  build adds devDependencies only (`vite` 7.3.7 and `vite-plugin-solid` 2.11.10, opencode 2.5.1's
-  catalog, for the `@opencode/plugin/gui/vite` preset); the desktop app provides `solid-js` and the SDK.
+  The `@opencode/*` devDependencies follow one opencode release (2.6.4); `engines.opencode` and the
+  peer range (`>=2.4.0 <3`) say which hosts are expected to work for the server and TUI parts
+  (opencode does not enforce them; the daily canary workflow tests the latest release); the desktop
+  part needs 2.6. The TUI build adds devDependencies only (`@opentui/core`, `@opentui/solid` 0.9.18
+  and `solid-js` 1.9.17, opencode 2.6.4's catalog, with an npm `overrides` for `solid-js` like
+  opencode's own); the TUI provides them at runtime. The GUI build needs nothing more: Bun bundles
+  it, and the desktop app provides its host modules.
 - The engine (`src/engine.ts` and friends) is host-agnostic. Everything opencode-specific lives in
   `src/opencode/`. Engine tests use the fake runner in `tests/helpers/`.
 - The TUI companion (live progress tree) lives in `src/tui/`: `store.ts` is pure and unit-tested; the
   `.tsx` files only render. `dist/tui.js` is built by `scripts/build-tui.ts` with the host modules
   external.
-- The desktop app companion (composer pill, side panel tree, finish notice; experimental GUI API)
-  lives in `src/gui/`: `model.ts` is pure and unit-tested; `window.tsx` wires the host (all state
-  inside `setup`, side work in `createKeyed`, no module state) and `panel.tsx` only renders. Each
-  `.tsx` starts with `/** @jsxImportSource solid-js */` (the root tsconfig's JSX is opentui's).
-  `dist/gui-experimental.cjs` is built by `scripts/build-gui.ts` (Vite preset, app modules external).
+- The desktop app companion (composer pill, side panel tree, finish notice; experimental GUI API,
+  opencode 2.6+) is a Psychoscript GUI plugin in `src/gui/`: `model.ts` is pure and unit-tested;
+  `window.ts` wires the host (`setup(host, ui)`, all state inside it, no module state; tested with a
+  fake host in `tests/unit/gui-window.test.ts`) and `panel.ts` only builds nodes. Both are written
+  against the structural port in `port.ts`; only `init.ts` sees the host's types and binds them
+  (`src/gui/tsconfig.json`, excluded from the root program). `plugin.toml`, `locales/` and `icons/`
+  are the plugin folder's other files. `dist/gui/` is built by `scripts/build-gui.ts` (Bun, CommonJS,
+  host modules external). The app's VM runs ES2021 with no node globals: no class fields (declare
+  them and assign in the constructor), no `Buffer`/`process`/`Proxy`; the install-docs tests parse the
+  bundle as ES2021 and run it in a context without node globals. Target contract 1.21 (no 1.22-only API).
 - Both companions share the host-agnostic client logic in `src/client/` (tree store, rows, actions,
-  resync driver: no Solid, opentui, SDK or node builtins). The server entry (`src/index.ts`) never
-  imports `src/tui`, `src/gui` or `src/client`; `tests/unit/install-docs.test.ts` checks it.
+  resync driver: no Solid, opentui, SDK, node builtins or class fields). The server entry
+  (`src/index.ts`) never imports `src/tui`, `src/gui` or `src/client`; `tests/unit/install-docs.test.ts`
+  checks it.
 - Every PARITY ID needs a test in `tests/parity/` whose name starts with the ID.
 - Plain TypeScript, ESM. Bun loads `.ts` directly in development; `npm run build` produces the
   published `dist/` bundle.

@@ -20,7 +20,7 @@
       "import": "./dist/tui.js",
       "default": "./dist/tui.js"
     },
-    "./gui-experimental": "./dist/gui-experimental.cjs",
+    "./gui-experimental": "./dist/gui/plugin.toml",
     "./package.json": "./package.json"
   },
   "files": [
@@ -37,7 +37,7 @@
     "test:unit": "bun test tests/unit",
     "test:parity": "bun test tests/parity",
     "test:e2e": "bun test tests/e2e --timeout 600000",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p src/gui"
   },
   "keywords": [
     "opencode",
@@ -66,17 +66,15 @@
   },
   "sideEffects": false,
   "devDependencies": {
-    "@opencode/cli": "2.5.1",
-    "@opencode/plugin": "2.5.1",
-    "@opentui/core": "0.9.13",
-    "@opentui/solid": "0.9.13",
+    "@opencode/cli": "2.6.4",
+    "@opencode/plugin": "2.6.4",
+    "@opentui/core": "0.9.18",
+    "@opentui/solid": "0.9.18",
     "@types/bun": "^1.4.2",
     "@types/node": "^26.6.2",
     "bun": "^1.4.2",
     "solid-js": "1.9.17",
-    "typescript": "^7.0.2",
-    "vite": "7.3.7",
-    "vite-plugin-solid": "2.11.10"
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "acorn": "8.18.0",

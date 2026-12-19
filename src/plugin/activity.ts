@@ -196,7 +196,7 @@ export class ActivityTap {
     const it = this.iterator
     this.iterator = undefined
     try {
-      await Promise.race([it?.return?.(), new Promise((r) => setTimeout(r, 200))])
+      await Promise.race([it?.return?.(), new Promise<void>((r) => setTimeout(() => r(), 200))])
     } catch {}
   }
 
