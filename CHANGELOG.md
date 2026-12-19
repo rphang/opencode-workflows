@@ -8,6 +8,20 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Scripts now run on psychoscript 0.20.0 (was 0.3.0), the interpreter version opencode 2.6.x uses.
+  Scripts can use typed arrays, `ArrayBuffer`, `DataView` and `Array.fromAsync`. A default `sort()`
+  orders numbers numerically and needs a comparator for objects, and `String(fn)` returns the
+  function's source. The determinism and isolation guards are unchanged:
+  `crypto.getRandomValues()` on a typed array also throws, and `Atomics`, `queueMicrotask` and
+  `performance` stay unavailable.
+- A failed run reports its error on one line that ends with the script position, `(line N, col C)`,
+  instead of the interpreter's stack trace. An error raised inside `parallel()`, `pipeline()` or
+  another global now points at the script line that called it.
+- The plugin warms the interpreter up once when it starts, so later runs stay fast in a long-lived
+  opencode process.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

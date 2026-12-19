@@ -48,14 +48,20 @@ the repo).
 
 ## Script sandbox
 
-Scripts run in `psychoscript` (the confined bytecode interpreter opencode's own codemode wraps since
-2.4), through its Promise API (`Runtime.make` + `program(code).run({signal})`): async functions,
+Scripts run in `psychoscript` 0.20.0 (the confined bytecode interpreter opencode's own codemode wraps
+since 2.4; 0.20.0 is the version opencode 2.6.x uses), through its Promise API (`Runtime.make` +
+`program(code).run({signal})`, plus a one-time `Runtime.warmup()` at plugin start): async functions,
 closures, destructuring, generators, classes (fields, static, getters, `extends`), getters/setters,
 Promise, Map/Set/WeakMap/JSON/Math/Date/RegExp, `this`, `bind`/`call`/`apply`, `Object.freeze`,
-Buffer; NO `#private`, `new` on plain functions, `globalThis`, `Reflect`, `Intl`, `eval`, timers.
-psychoscript has a global `require(name)`/`import(name)` that return native globals
-(`require("Math")`), so `src/sandbox.ts` hides `require`, guards `crypto`, and rejects `import()` to
-keep the P15 guards intact. Host functions are exposed with `Host.fn`; the run uses `translate:
+Buffer, BigInt, typed arrays, `ArrayBuffer`, `DataView`, `Array.fromAsync`; NO `#private`, `new` on
+plain functions, `globalThis`, `Reflect`, `Proxy`, `Intl`, `eval`, timers (`queueMicrotask`
+included), `performance`, `Atomics`, `SharedArrayBuffer`, `WeakRef`, class static blocks. A failed
+run's message is Node-style (`Name: msg` then `at fn (<program>:L:C)` frames, wrapper and prelude
+included); `remapMessage` folds it into one line ending in the innermost body frame, `(line N, col
+C)`. psychoscript has a global `require(name)`/`import(name)` that return native globals
+(`require("Math")`, still true in 0.20.0), so `src/sandbox.ts` hides `require`, guards `crypto`
+(typed arrays included), and rejects `import()` to keep the P15 guards intact. Keep `typescript` and
+`globalObject` off (P14 relies on acorn rejecting TypeScript; `globalThis` must stay undefined). Host functions are exposed with `Host.fn`; the run uses `translate:
 {functions:"error", promises:"error"}`, so a function or a promise inside a host-call argument fails
 the call (opencode's codemode 2.4 drops functions and awaits promises, which would reorder agent
 indices). Host functions cannot call program functions, so `parallel`/`pipeline`/`budget` are written

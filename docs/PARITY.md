@@ -37,8 +37,8 @@ Install methods, env vars and the user-facing summary of DEGRADED/N/A items: `RE
 | P12 | Body is plain JS with top-level `await` and top-level `return` (return value = workflow result) | FULL | `doc-examples.test.ts` "P12 …" ×1<br>`script-format.test.ts` "P12 …" ×3 |
 | P13 | `import`/`import()`/`require` → fails before the run starts | FULL | `script-format.test.ts` "P13 …" ×4 |
 | P14 | TypeScript syntax (type annotations, interfaces, generics) → syntax error reported, run does not start | FULL (note 2) | `script-format.test.ts` "P14 …" ×4 |
-| P15 | `Date.now()`, `Math.random()`, no-arg `new Date()` throw inside the script; `new Date(x)` with an argument keeps working | FULL (note 3) | `script-format.test.ts` "P15 …" ×5 |
-| P16 | No filesystem, shell, network, or Node API access from the script | FULL (psychoscript interpreter; a function or a promise inside an argument to `agent()` or another global fails the call, so agent indices follow call order) | `script-format.test.ts` "P16 …" ×5 |
+| P15 | `Date.now()`, `Math.random()`, no-arg `new Date()` throw inside the script; `new Date(x)` with an argument keeps working | FULL (note 3) | `script-format.test.ts` "P15 …" ×8 |
+| P16 | No filesystem, shell, network, or Node API access from the script | FULL (psychoscript interpreter; a function or a promise inside an argument to `agent()` or another global fails the call, so agent indices follow call order) | `script-format.test.ts` "P16 …" ×6 |
 
 ## Script API
 
