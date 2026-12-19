@@ -67,7 +67,7 @@ describe("P72 plugin-namespaced workflows", () => {
     const dir = join(h.projectDir, ".opencode", "workflows")
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, "ns.js"), script(`return 1`, `{ name: "acme-tools:release-audit", description: "d" }`))
-    const origins = new Set(listWorkflows(h.projectDir, { configHome: h.configHome }).map((w) => w.origin))
+    const origins = new Set(listWorkflows(h.projectDir, { configHome: h.configHome, claudeConfigDir: h.claudeHome }).map((w) => w.origin))
     for (const o of origins) expect(["project", "personal", "bundled"]).toContain(o)
     const p = await h.setup()
     expect(p.commands().has("acme-tools:release-audit")).toBe(false)

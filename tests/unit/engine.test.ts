@@ -5,6 +5,7 @@ import { join } from "node:path"
 import {
   DEFAULT_MAX_AGENTS,
   LARGE_WORKFLOW_AGENT_THRESHOLD,
+  LARGE_WORKFLOW_TOKEN_THRESHOLD,
   defaultMaxConcurrent,
   defaultRetryDelayMs,
   getActiveRun,
@@ -551,6 +552,60 @@ describe("limits", () => {
     const s = await b.wf.result()
     expect(s.warnings.filter((w) => /large workflow/i.test(w)).length).toBe(1)
     expect(b.events.filter((e) => e.type === "warning").length).toBe(1)
+  })
+
+  const largeWarnings = (events: WorkflowEvent[]) =>
+    events.filter((e) => e.type === "warning" && /large workflow/i.test(String((e as any).message)))
+
+  test("P55 projected tokens: mean of finished agents x agents scheduled passes 1.5M -> one warning while agents still run", async () => {
+    expect(LARGE_WORKFLOW_TOKEN_THRESHOLD).toBe(1_500_000)
+    // 3 agents finish at 200k each; 5 more are held. Spent = 600k, projected = 200k x 8 = 1.6M.
+    const runner = new FakeRunner({ usage: { input: 200_000, output: 0 } }).on("held", { hold: true })
+    const { wf, events } = run(
+      `const quick = await parallel([1, 2, 3].map((i) => () => agent("quick " + i)))
+       const held = await parallel([1, 2, 3, 4, 5].map((i) => () => agent("held " + i)))
+       return quick.length + held.length`,
+      { runner },
+    )
+    await runner.waitForCalls(8)
+    await sleep(20)
+    expect(largeWarnings(events).length).toBe(1)
+    expect(String((largeWarnings(events)[0] as any).message)).toMatch(/1\.6M tokens/)
+    runner.release("held")
+    const s = await wf.result()
+    expect(s.result).toBe(8) // advisory only
+    expect(s.warnings.filter((w) => /large workflow/i.test(w)).length).toBe(1)
+  })
+
+  test("P55 projected tokens: no projection before 3 agents have finished, and none under 1.5M", async () => {
+    // 2 finished at 400k each, 8 held: a projection would say 4M, but 2 agents are not enough data.
+    const runner = new FakeRunner({ usage: { input: 400_000, output: 0 } }).on("held", { hold: true })
+    const a = run(
+      `await parallel([1, 2].map((i) => () => agent("quick " + i)))
+       await parallel(Array.from({ length: 8 }, (_, i) => () => agent("held " + i)))`,
+      { runner },
+    )
+    await runner.waitForCalls(10)
+    await sleep(20)
+    expect(largeWarnings(a.events).length).toBe(0)
+    runner.release("held")
+    await a.wf.result()
+    // 10 x 100k = 1M projected and spent: no warning.
+    const b = run(`await parallel(Array.from({ length: 10 }, (_, i) => () => agent("x" + i)))`, {
+      runner: new FakeRunner({ usage: { input: 100_000, output: 0 } }),
+    })
+    expect((await b.wf.result()).warnings.some((w) => /large workflow/i.test(w))).toBe(false)
+  })
+
+  test("P55 projected tokens: cached agents of a resumed run cost nothing and do not count", async () => {
+    const body = `await parallel(Array.from({ length: 10 }, (_, i) => () => agent("x" + i)))`
+    const first = run(body, { runner: new FakeRunner({ usage: { input: 160_000, output: 0 } }) })
+    const s1 = await first.wf.result()
+    expect(s1.warnings.some((w) => /large workflow/i.test(w))).toBe(true) // 1.6M
+    await first.wf.settled()
+    const { cursor } = await loadForResume(store, first.wf.runId)
+    const second = run(body, { resume: cursor, runner: new FakeRunner({ usage: { input: 160_000, output: 0 } }) })
+    expect((await second.wf.result()).warnings.some((w) => /large workflow/i.test(w))).toBe(false)
   })
 })
 

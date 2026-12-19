@@ -8,6 +8,16 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- Workflows that Claude Code saved now load as `/<name>` commands too, read-only: `.claude/workflows/`
+  in the project (from the working directory up to the repository root) and `~/.claude/workflows/`
+  (`$CLAUDE_CONFIG_DIR/workflows/` if set). An `.opencode` workflow wins a name clash at the same
+  level, and `save` never writes into `.claude/` (P53).
+- The Large workflow warning also fires when a run's projected token total passes 1.5M, as in Claude
+  Code, not only above 25 agents. Once 3 agents have finished, each unfinished agent is projected at
+  their mean usage. The warning stays advisory and appears at most once per run (P55).
+
 ### Changed
 
 - Scripts now run on psychoscript 0.20.0 (was 0.3.0), the interpreter version opencode 2.6.x uses.

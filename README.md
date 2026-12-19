@@ -513,6 +513,11 @@ You can also write these files by hand. Every valid script in them becomes a `/<
 its `meta.whenToUse` shows in the command description and the `workflow` tool description. If two
 have the same name, the closest project directory wins, and project wins over personal.
 
+Workflows saved by Claude Code also load, read-only: `.claude/workflows/` in the project (every one
+from the working directory up to the repository root) and `~/.claude/workflows/`
+(`$CLAUDE_CONFIG_DIR/workflows/` if set). An `.opencode` workflow wins a name clash with a `.claude`
+one at the same level (project or personal), and `save` never writes into `.claude/`.
+
 ### Resume
 
 Each run has a transcript directory with `script.js`, `journal.jsonl` (one line per finished agent,
@@ -707,8 +712,8 @@ agents, and a big fan-out can use many times the tokens of a single chat. For ex
   definition sets one. A script can pick a cheaper
   model or `effort: 'low'` for mechanical stages. The tree and `/workflows <runId>` show which model
   each agent actually ran on.
-- A run with more than 25 agents gets a large-workflow warning (advisory only). With
-  `sizeGuideline`, the threshold is that guideline's count.
+- A run with more than 25 agents, or whose projected token total passes 1.5M, gets a large-workflow
+  warning (advisory only). With `sizeGuideline`, the agent threshold is that guideline's count.
 - Hard limits per run: at most `min(16, CPUs - 2)` agents at once (extra calls queue), 1000 agents in
   total, and 4096 items per `parallel()`/`pipeline()` call.
 - Use a token `budget` (see [Usage](#asking-for-a-workflow)) for a hard ceiling.

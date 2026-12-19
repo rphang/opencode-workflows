@@ -73,6 +73,10 @@ import {
 
 export const DEFAULT_MAX_AGENTS = 1000
 export const LARGE_WORKFLOW_AGENT_THRESHOLD = 25
+/** Projected token total above which the Large-workflow warning fires (P55). */
+export const LARGE_WORKFLOW_TOKEN_THRESHOLD = 1_500_000
+/** Finished agents needed before their mean usage is used to project the run's total (P55). */
+const LARGE_WORKFLOW_MIN_SAMPLES = 3
 export const MAX_CONCURRENT_ENV = "OPENCODE_WORKFLOW_MAX_CONCURRENT_AGENTS"
 const MAX_CONCURRENT_CEILING = 256
 const DEFAULT_SUMMARY_THROTTLE_MS = 500
@@ -326,6 +330,10 @@ function defaultLabel(prompt: string, index: number): string {
   const line = prompt.trim().split("\n")[0]?.trim() ?? ""
   if (!line) return `agent ${index + 1}`
   return line.length > 60 ? line.slice(0, 59) + "…" : line
+}
+
+function formatMillions(n: number): string {
+  return `${(Math.round(n / 100_000) / 10).toFixed(1)}M`
 }
 
 function budgetTokens(u: TokenUsage): number {
@@ -818,11 +826,46 @@ export class WorkflowRun {
   }
 
   private afterSchedule() {
+    if (this.largeWarned) return
     const n = this.records.length
     const threshold = this.opts.largeWorkflowThreshold ?? LARGE_WORKFLOW_AGENT_THRESHOLD
-    if (!this.largeWarned && n > threshold) {
+    if (n > threshold) {
       this.largeWarned = true
       this.warn(`Large workflow: more than ${threshold} agents scheduled; watch it with /workflows and stop it there if needed`)
+      return
+    }
+    this.checkProjectedTokens()
+  }
+
+  /**
+   * P55 token trigger: the run's projected token total (all token kinds, as in the phase totals)
+   * passes 1.5M. Once LARGE_WORKFLOW_MIN_SAMPLES agents have finished, each unfinished agent is
+   * projected at the mean of the finished ones (or its own usage so far, if higher); before that
+   * only the tokens already spent count. Cached agents cost nothing this run and are left out.
+   * Advisory and shared with the agent-count trigger: one warning per run at most.
+   */
+  private checkProjectedTokens() {
+    if (this.largeWarned) return
+    let finishedSum = 0
+    let finished = 0
+    const unfinished: number[] = []
+    for (const r of this.records) {
+      if (!r || r.status === "cached") continue
+      const t = totalTokens(r.usage)
+      if (r.endedAt !== undefined) {
+        // An agent that ended without spending tokens (stopped before it started) is no sample.
+        finishedSum += t
+        if (t > 0) finished++
+      } else unfinished.push(t)
+    }
+    const mean = finished >= LARGE_WORKFLOW_MIN_SAMPLES ? finishedSum / finished : 0
+    let projected = finishedSum
+    for (const t of unfinished) projected += Math.max(t, mean)
+    if (projected > LARGE_WORKFLOW_TOKEN_THRESHOLD) {
+      this.largeWarned = true
+      this.warn(
+        `Large workflow: projected about ${formatMillions(projected)} tokens (over ${formatMillions(LARGE_WORKFLOW_TOKEN_THRESHOLD)}); watch it with /workflows and stop it there if needed`,
+      )
     }
   }
 
@@ -943,6 +986,7 @@ export class WorkflowRun {
     if (u.usage) {
       a.attemptUsage = { ...ZERO_USAGE, ...u.usage }
       record.usage = addUsage(a.prior, a.attemptUsage)
+      this.checkProjectedTokens()
     }
     // Runner notes (P26 effort ignored) and a kept worktree (P28) belong on the record/status view.
     if (Array.isArray(u.warnings)) record.warnings = u.warnings.map(String)
@@ -969,6 +1013,7 @@ export class WorkflowRun {
     record.usage = { ...ZERO_USAGE, ...outcome.usage }
     if (outcome.sessionID) record.sessionID = outcome.sessionID
     record.endedAt = this.now()
+    this.checkProjectedTokens()
 
     let entry: JournalEntry
     let value: Json = null

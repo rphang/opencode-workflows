@@ -4,7 +4,14 @@
 import { existsSync, watch, type FSWatcher } from "node:fs"
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
-import { listWorkflows, personalWorkflowsDir, projectWorkflowDirs, type RegistryOptions } from "../registry.ts"
+import {
+  claudePersonalDir,
+  claudeProjectWorkflowDirs,
+  listWorkflows,
+  personalWorkflowsDir,
+  projectWorkflowDirs,
+  type RegistryOptions,
+} from "../registry.ts"
 import { createOpencodeRunner } from "../opencode/runner.ts"
 import { createFreeformToolFilter } from "../opencode/freeform.ts"
 import { createPermissionAsserter, createUnattendedAskGuard } from "../opencode/permission-assert.ts"
@@ -250,13 +257,16 @@ export async function setupPlugin(ctx: Plugin.Context, deps: PluginDeps = {}): P
 
 /** Reloads commands (debounced) when a saved-workflow directory changes (P53). Best effort. */
 function watchWorkflowDirs(cwd: string, registryOptions: RegistryOptions, reload: () => Promise<void>): FSWatcher[] {
-  const dirs = [...projectWorkflowDirs(cwd)]
+  const dirs = [...projectWorkflowDirs(cwd), ...claudeProjectWorkflowDirs(cwd)]
   try {
     dirs.push(
       registryOptions.configHome
         ? join(registryOptions.configHome, "opencode", "workflows")
         : personalWorkflowsDir(registryOptions.env ?? process.env, registryOptions.home),
     )
+  } catch {}
+  try {
+    dirs.push(claudePersonalDir(registryOptions))
   } catch {}
   let timer: ReturnType<typeof setTimeout> | undefined
   const trigger = () => {
