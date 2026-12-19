@@ -48,7 +48,9 @@ may contain breaking changes.
 - A run's finish notice is a system notification while the app's window is not in front, and a toast
   in the window in front.
 - Updated the build and test environment to opencode 2.6.4 and OpenTUI 0.9.18; the GUI build no
-  longer uses Vite. `npm run typecheck` checks the desktop part as its own program.
+  longer uses Vite. `npm run typecheck` checks the desktop part as its own program, and a unit test
+  holds it to the plugin contract its manifest declares (1.21, opencode 2.6.0), which typechecking
+  against the newer installed types cannot do.
 - The canary opens one rolling issue for failing opencode releases, and fails when opencode refuses
   the desktop part (a `legacy Electron .cjs GUI bundle` or `./gui-experimental` warning in its logs).
 

@@ -1,11 +1,15 @@
 // The part of the desktop app's GUI plugin API (OpenCode's Psychoscript plugins, contract 1.21) that
 // the companion uses, as plain structural types. src/gui/window.ts and src/gui/panel.ts are written
 // against these, so they typecheck in the root program and run in tests with fakes; src/gui/init.ts
-// binds the real host to them, and `tsc -p src/gui` checks there that the host's own types
-// (@opencode/plugin/gui-experimental) fit. Types only: nothing here exists at runtime.
+// binds the real host to them, and `tsc -p src/gui` checks there that the installed host types
+// (@opencode/plugin/gui-experimental, contract 1.22 in 2.6.4) fit. Types only: nothing here exists at
+// runtime.
 //
 // Contract 1.21 (opencode 2.6.0–2.6.3) is the floor: nothing from 1.22 (ui.tree, progressBar,
-// `allServers`, the `server-rpc` capability) is used. `N` is the host's node type (UiNode).
+// `allServers`, the `server-rpc` capability) is used. tsc cannot see that against the newer types, so
+// tests/unit/gui-contract.test.ts reads the host's `@since` tags and fails on a member newer than the
+// manifest's contract (it cannot see a newer overload of an older member). `N` is the host's node
+// type (UiNode).
 
 /** Icon names: the app's catalog, or the plugin's own `icons/<name>.svg` by file name. */
 export type IconName = string

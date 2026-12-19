@@ -6,7 +6,9 @@
 // one CommonJS ES2021 file built by scripts/build-gui.ts with the host modules (`@opencode/plugin`,
 // `@opencode/ui`) external. Only this file sees the host's own types (`tsc -p src/gui`); it binds them
 // to the port the rest of src/gui is written against (src/gui/port.ts), and TypeScript checks here that
-// they fit. The GUI plugin API is experimental (contract 1.21, opencode 2.6.0).
+// the installed types (contract 1.22 in 2.6.4) fit. The GUI plugin API is experimental; the manifest
+// declares contract 1.21 (opencode 2.6.0), which tests/unit/gui-contract.test.ts holds the port and
+// this file to.
 
 import plugin = require("@opencode/plugin")
 import ui = require("@opencode/ui")

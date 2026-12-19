@@ -42,7 +42,8 @@ the repo).
   are the plugin folder's other files. `dist/gui/` is built by `scripts/build-gui.ts` (Bun, CommonJS,
   host modules external). The app's VM runs ES2021 with no node globals: no class fields (declare
   them and assign in the constructor), no `Buffer`/`process`/`Proxy`; the install-docs tests parse the
-  bundle as ES2021 and run it in a context without node globals. Target contract 1.21 (no 1.22-only API).
+  bundle as ES2021 and run it in a context without node globals. Target contract 1.21 (no 1.22-only API; `tsc -p src/gui` uses the installed, newer
+  types, so `tests/unit/gui-contract.test.ts` checks the floor from the host's `@since` tags).
 - Both companions share the host-agnostic client logic in `src/client/` (tree store, rows, actions,
   resync driver: no Solid, opentui, SDK, node builtins or class fields). The server entry
   (`src/index.ts`) never imports `src/tui`, `src/gui` or `src/client`; `tests/unit/install-docs.test.ts`

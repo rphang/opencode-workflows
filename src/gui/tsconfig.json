@@ -1,6 +1,8 @@
 {
   // The desktop companion as the plugin VM sees it: the host's ambient types (contract types, `require`,
   // `module`, frame-clock timers; no Bun, node or DOM). `npm run typecheck` runs it after the root program.
+  // These are the installed host's types, a newer contract than the manifest's 1.21: the contract
+  // floor is checked by tests/unit/gui-contract.test.ts.
   "extends": "@opencode/plugin/gui-experimental/tsconfig.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
