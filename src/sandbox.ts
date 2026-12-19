@@ -276,6 +276,18 @@ function remapLegacy(message: string, offset: number): string {
     .replace(/\((\d+):(\d+)\)/g, (_m, l, c) => fmt(Number(l), Number(c) + 1))
 }
 
+let warmed: Promise<void> | undefined
+
+/**
+ * Warms psychoscript's VM loop up once per process (about 35 ms, on a scratch runtime of its own):
+ * since 0.20 the interpreter no longer does it by itself, and a long-lived Bun host that skips it
+ * can run later programs 2-4x slower. Speed only; safe to call any number of times, never rejects.
+ */
+export function warmupInterpreter(): Promise<void> {
+  warmed ??= Runtime.warmup().catch(() => {})
+  return warmed
+}
+
 class AbortedError extends Error {
   constructor() {
     super("Workflow aborted")

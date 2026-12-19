@@ -13,6 +13,7 @@ import { ChildLiveRegistry, idleHookEnabled, registerIdleHook } from "../opencod
 import { createChildAskGuard, effectiveSessionRules } from "../opencode/permissions.ts"
 import { createSubmitRegistry, createSubmitTool, type SubmitRegistry } from "../opencode/submit.ts"
 import { RunStore } from "../store.ts"
+import { warmupInterpreter } from "../sandbox.ts"
 import type { AgentRunner } from "../types.ts"
 import { addCommands } from "./commands.ts"
 import { largeWorkflowThreshold, resolveSizeGuideline, sizeGuidelineAdvice } from "./guideline.ts"
@@ -100,6 +101,7 @@ export async function setupPlugin(ctx: Plugin.Context, deps: PluginDeps = {}): P
   const env = deps.env ?? process.env
   const options = (ctx.options ?? {}) as Record<string, unknown>
   if (isDisabled(env, options)) return
+  void warmupInterpreter()
 
   const cwd = String(ctx.location.directory)
   const registryOptions: RegistryOptions = { env, ...deps.registryOptions }

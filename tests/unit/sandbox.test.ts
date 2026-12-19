@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { BODY_LINE_OFFSET, buildProgram, checkBodySyntax, executeProgram, type ExecuteResult, type HostGlobal } from "../../src/sandbox.ts"
+import { BODY_LINE_OFFSET, buildProgram, checkBodySyntax, executeProgram, warmupInterpreter, type ExecuteResult, type HostGlobal } from "../../src/sandbox.ts"
 import { PRELUDE } from "../../src/prelude.ts"
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -30,6 +30,15 @@ function err(r: ExecuteResult): { error: string; kind: string } {
   if (r.ok) throw new Error(`expected failure, got value ${JSON.stringify(r.value)}`)
   return r
 }
+
+describe("interpreter warm-up", () => {
+  test("warmupInterpreter() runs once per process, never rejects, and runs still work afterwards", async () => {
+    const a = warmupInterpreter()
+    expect(warmupInterpreter()).toBe(a)
+    await a
+    expect(ok(await run("return [1, 2].map((x) => x * 2)"))).toEqual([2, 4])
+  })
+})
 
 describe("buildProgram / top-level semantics (P12)", () => {
   test("top-level return value is the result", async () => {
