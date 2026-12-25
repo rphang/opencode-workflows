@@ -234,6 +234,5 @@ What to know:
   allow it: the app asks once, listing `server-write` (needed to call the server plugin's
   `dynamic-workflows` RPC). The answer is tied to a hash of the plugin's files, so the app asks again
   after each release of the plugin.
-- Not verified on the desktop app yet: the bundle is checked by the tests (ES2021 parse, the manifest
-  against the host's schema, `Host.resolve` → `{format: "psychoscript"}`, a run in a sandbox without
-  node globals) and the server's `GET /api/plugin/gui` answer, but not in the app's own script VM.
+- Checked live in desktop 2.6.5 on macOS (pill, tree panel, messages, stop, opening an agent). The
+  finish notice is only tested against a fake host.

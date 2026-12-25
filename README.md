@@ -469,11 +469,10 @@ Psychoscript GUI plugin folder, `dist/gui/` (the `./gui-experimental` export nam
 `plugin.toml`). opencode marks this plugin API as experimental. On opencode 2.5 and earlier (the
 Electron app) the desktop app shows none of it; use the plugin's 0.5.x releases there.
 
-**Not yet verified in the 2.6 desktop app.** The 2.6 port is checked by the tests (the bundle, the
-manifest, the host wiring against a fake host) and by the server answering `GET /api/plugin/gui` with
-the plugin's manifest, but nobody has run it in the app's own script VM yet. The screenshots below
-are from the previous version of the companion in desktop 2.3.0, where the pill, the tree panel,
-steering and stop were checked live; the finish notice was not.
+![A run in the desktop app: the request, the composer pill, the live tree, a message to one agent, stopping another, and the final report](docs/assets/desktop-workflow.gif)
+
+Checked live in desktop 2.6.5 on macOS: the pill, the tree panel, messages, stop, and opening an agent.
+The finish notice is only tested against a fake host.
 
 - **Composer pill.** While a run of the session is active, a pill above the composer shows
   `wf <done>/<total> · <tokens> · $<cost>` (`+n` when more runs are active). It turns orange when a
@@ -492,15 +491,15 @@ steering and stop were checked live; the finish notice was not.
   `wf` badge until you close it (opencode 2.6.4 or later).
 - From a workflow agent's own tab, the pill and the tree show the parent's run.
 
-![The desktop app's composer pill "wf 3/5 · 54.6k · $0" above the composer, with its menu open: a heading "Workflow api-review" and one row, api-review 3/5 · 54.6k · $0](docs/assets/desktop-pill.png)
+![The desktop app's composer pill "wf 2/5 · 62.9k · $0" above the composer, with its menu open: one row, api-review 2/5 · 62.9k · $0](docs/assets/desktop-pill.png)
 
-![The tree in the desktop app's side panel next to the session: the api-review run, its Scan phase with three completed agents on their models and two running slow agents with stop, message and urgent-message buttons, and the Report phase, not started yet (◌ 0/0), with its model label](docs/assets/desktop-tree-panel.png)
+![The tree in the desktop app's side panel next to the session: the api-review run, its Scan phase with two completed agents on their models and three running agents with open, stop, message and urgent-message buttons, and the Report phase, not started yet (0/0), with its model label](docs/assets/desktop-tree-panel.png)
 
 | Steer an agent | Stop an agent | Finished run |
 |---|---|---|
 | ![The message dialog for #4 slow listener, with the text "Also end your reply with STEERED-OK." and the note that the agent reads it at its next step boundary](docs/assets/desktop-steer.png) | ![The Stop agent confirmation for #3 slow stepper, with the toast that confirms the message sent to #4](docs/assets/desktop-stop.png) | ![The parent session's report after the task notification; the tree shows the completed run (6/6, 1 steered), #3 stopped by user and the Report phase's agent](docs/assets/desktop-done.png) |
 
-The desktop screenshots come from opencode desktop 2.3.0 on macOS, in a sandboxed profile with a demo
+The desktop images come from opencode desktop 2.6.5 on macOS, in a sandboxed profile with a demo
 project, the same `slow_step` demo tool and free `opencode/*` models (the parent on
 `opencode/deepseek-v4.1-flash-free`).
 

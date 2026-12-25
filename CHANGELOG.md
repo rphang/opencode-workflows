@@ -49,8 +49,8 @@ may contain breaking changes.
   `server-write`). On opencode 2.5 and earlier the desktop app shows none of it; the server and TUI
   parts still support `>=2.4.0 <3`. As before, when the panel could not reach the server plugin
   (it was still loading), switching tab or session tries again. The 2.6 port is tested against a
-  fake host, including the desktop app's own event shape, and the server's
-  `GET /api/plugin/gui`, but not yet in the desktop app itself.
+  fake host, including the desktop app's own event shape, and was checked live in desktop 2.6.5 on
+  macOS (not the finish notice).
 - The desktop app asks you to trust the plugin's GUI part (its capabilities) once per release, and loads
   it only from its own local server.
 - A run's finish notice is a system notification while the app's window is not in front, and a toast
