@@ -171,6 +171,21 @@ export function reconcilePlan(existing: Iterable<string>, wanted: Map<string, un
   }
 }
 
+// ---- the agents' sessions in the app's lists (X35) -----------------------------------------------
+
+/**
+ * Which agent sessions to mark again: hidden unless open, since hiding a session hides its tab too.
+ * `marked` holds what each was last marked (true = hidden); unchanged ones are left out.
+ */
+export function ownerPlan(agentSessions: Iterable<string>, open: ReadonlySet<string>, marked: ReadonlyMap<string, boolean>): Map<string, boolean> {
+  const out = new Map<string, boolean>()
+  for (const id of [...marked.keys(), ...agentSessions]) {
+    const hide = !open.has(id)
+    if (marked.get(id) !== hide) out.set(id, hide)
+  }
+  return out
+}
+
 // ---- composer pill (X28) -------------------------------------------------------------------------
 
 export interface PillRow {

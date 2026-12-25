@@ -22,9 +22,15 @@ may contain breaking changes.
   Code, not only above 25 agents. Once 3 agents have finished, each unfinished agent is projected at
   their mean usage. Cache reads are left out, because opencode's session totals count the cached
   context again on every step. The warning stays advisory and appears at most once per run (P55).
+- Workflow agents no longer fill your session lists ([#30](https://github.com/rphang/opencode-workflows/issues/30)).
+  Each agent's session is archived as it starts (opencode 2.5+); it still runs, and opens from the live
+  tree. Set `archiveAgents: false` or `OPENCODE_WORKFLOW_ARCHIVE_AGENTS=0` to keep them listed (X34).
+- The desktop app (2.6.4+) hides workflow agents from its sidebar, and badges one you open with `wf` (X35).
 
 ### Changed
 
+- Agent sessions are titled `wf <workflow> #<index> · <label>` instead of `[wf:<runId>] <label>`. The
+  run id is still in the session's metadata (`workflowRunId`) (P62).
 - Scripts now run on psychoscript 0.20.0 (was 0.3.0), the interpreter version opencode 2.6.x uses.
   Scripts can use typed arrays, `ArrayBuffer`, `DataView` and `Array.fromAsync`. A default `sort()`
   orders numbers numerically and needs a comparator for objects, and `String(fn)` returns the

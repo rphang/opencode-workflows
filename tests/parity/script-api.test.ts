@@ -241,7 +241,7 @@ describe("P24 label and phase", () => {
     const p = await h.setup({ real: true })
     await p.call({ script: script(`return await agent("do it", { label: "src/a.ts" })`) })
     await p.notification(0)
-    expect(p.fake.calls.create[0].title).toMatch(/\] src\/a\.ts$/)
+    expect(p.fake.calls.create[0].title).toMatch(/ · src\/a\.ts$/)
   })
 })
 

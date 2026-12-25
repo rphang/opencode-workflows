@@ -42,6 +42,8 @@ export const DISABLE_ENV = "OPENCODE_DISABLE_WORKFLOWS"
 export const RPC_CONTROL_ENV = "OPENCODE_WORKFLOW_RPC_CONTROL"
 /** `0`/`false`/`no`/`off` registers no freeform `workflow_script` tool (X24). */
 export const FREEFORM_ENV = "OPENCODE_WORKFLOW_FREEFORM"
+/** `0`/`false`/`no`/`off` keeps agent sessions in the session lists (X34). */
+export const ARCHIVE_AGENTS_ENV = "OPENCODE_WORKFLOW_ARCHIVE_AGENTS"
 
 /** What the plugin hands each run's runner: the submit registry and live children are per instance. */
 export interface RunnerInput {
@@ -49,6 +51,9 @@ export interface RunnerInput {
   parentSessionID: string
   parentAgent?: string
   runId: string
+  workflowName?: string
+  /** X34. */
+  archiveAgents: boolean
   registry: SubmitRegistry
   /** Read by this instance's experimental.idle hook (X22, X23). */
   live: ChildLiveRegistry
@@ -96,6 +101,14 @@ export function freeformToolEnabled(env: Record<string, string | undefined>, opt
   return !(opt === false || (typeof opt === "string" && FALSY.test(opt.trim())))
 }
 
+/** X34: agent sessions are archived unless env OPENCODE_WORKFLOW_ARCHIVE_AGENTS is falsy or option `archiveAgents` is false. */
+export function archiveAgentsEnabled(env: Record<string, string | undefined>, options: Record<string, unknown> | undefined): boolean {
+  const raw = env[ARCHIVE_AGENTS_ENV]
+  if (raw !== undefined && FALSY.test(raw.trim())) return false
+  const opt = options?.archiveAgents
+  return !(opt === false || (typeof opt === "string" && FALSY.test(opt.trim())))
+}
+
 /** P57: env OPENCODE_DISABLE_WORKFLOWS=1 (true/yes/on) or plugin option `disabled: true`. */
 export function isDisabled(env: Record<string, string | undefined>, options: Record<string, unknown> | undefined): boolean {
   const raw = env[DISABLE_ENV]
@@ -118,6 +131,7 @@ export async function setupPlugin(ctx: Plugin.Context, deps: PluginDeps = {}): P
   const liveChildren = new ChildLiveRegistry()
   const jobTracker = createJobTracker(ctx.storage)
 
+  const archiveAgents = archiveAgentsEnabled(env, options)
   const createRunner =
     deps.createRunner ??
     ((input: RunnerInput) =>
@@ -125,6 +139,8 @@ export async function setupPlugin(ctx: Plugin.Context, deps: PluginDeps = {}): P
         parentSessionID: input.parentSessionID,
         parentAgent: input.parentAgent,
         runId: input.runId,
+        workflowName: input.workflowName,
+        archiveAgents: input.archiveAgents,
         registry: input.registry,
         live: input.live,
         jobs: input.jobs,
@@ -159,8 +175,8 @@ export async function setupPlugin(ctx: Plugin.Context, deps: PluginDeps = {}): P
     cwd,
     store,
     registryOptions,
-    createRunner: ({ parentSessionID, parentAgent, runId }) =>
-      createRunner({ ctx, parentSessionID, parentAgent, runId, registry: submitRegistry, live: liveChildren, jobs: jobTracker }),
+    createRunner: ({ parentSessionID, parentAgent, runId, workflowName }) =>
+      createRunner({ ctx, parentSessionID, parentAgent, runId, workflowName, archiveAgents, registry: submitRegistry, live: liveChildren, jobs: jobTracker }),
     notify: (input) => ctx.session.synthetic(input as any),
     onSaved: reloadCommands,
     now: deps.now,

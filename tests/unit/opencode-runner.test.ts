@@ -357,7 +357,7 @@ describe("createOpencodeRunner", () => {
     expect(out.usage).toEqual({ input: 10, output: 3, reasoning: 2, cacheRead: 4, cacheWrite: 1, cost: 0.5 })
     expect(out.sessionID).toBe(fake.children()[0].info.id)
     const create = fake.calls.create[0]
-    expect(create.title).toBe("[wf:run1] greeter")
+    expect(create.title).toBe("wf #3 · greeter")
     expect(create.metadata).toEqual({
       workflowRunId: "run1",
       workflowAgentIndex: 3,
@@ -384,7 +384,16 @@ describe("createOpencodeRunner", () => {
   test("P62 default title uses the first prompt line when no label", async () => {
     const { fake, runner } = setup()
     await runner.run(req("Review the file\nwith details").request)
-    expect(fake.calls.create[0].title).toBe("[wf:run1] Review the file")
+    expect(fake.calls.create[0].title).toBe("wf #0 · Review the file")
+  })
+
+  test("P62 the title names the workflow, clipped when long", async () => {
+    for (const [workflowName, want] of [["api-review", "wf api-review #0 · greeter"], ["x".repeat(60), `wf ${"x".repeat(37)}... #0 · greeter`]] as const) {
+      const fake = createFakeCtx()
+      const runner = createOpencodeRunner(fake.ctx as any, { parentSessionID: fake.parentID, runId: "run1", git: fake.git, workflowName })
+      await runner.run(req("say hi", { label: "greeter" }).request)
+      expect(fake.calls.create[0].title).toBe(want)
+    }
   })
 
   test("P60/P61/P63/X33 permissions: parent rules copied, then question, cross-session tools, workflow and workflow_submit denied", async () => {

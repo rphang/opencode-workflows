@@ -79,7 +79,7 @@ interface RpcCall {
   options: any
 }
 
-function fakeHost(opts: { tabs?: TabInfo[]; current?: string; sessions?: Record<string, unknown> } = {}) {
+function fakeHost(opts: { noSetOwner?: boolean;  tabs?: TabInfo[]; current?: string; sessions?: Record<string, unknown> } = {}) {
   const pills: PillSpec[] = []
   const panels: PanelSpec<Node>[] = []
   const commands: CommandSpec[] = []
@@ -87,6 +87,7 @@ function fakeHost(opts: { tabs?: TabInfo[]; current?: string; sessions?: Record<
   const toasts: any[] = []
   const notified: any[] = []
   const opened: any[] = []
+  const owned: [string, any][] = []
   const panelCalls: [string, string, any][] = []
   const confirms: any[] = []
   const prompts: any[] = []
@@ -139,6 +140,7 @@ function fakeHost(opts: { tabs?: TabInfo[]; current?: string; sessions?: Record<
         },
         Routed: () => (state.routed ? { id: state.routed, directory: DIR, version: 1 } : null),
         RoutedChanged: { Connect: (cb) => void routedChanged.push(cb) },
+        ...(opts.noSetOwner ? {} : { SetOwner: (id: string, spec?: unknown) => void owned.push([id, spec]) }),
       },
       Tabs: {
         List: () => state.tabs,
@@ -187,6 +189,7 @@ function fakeHost(opts: { tabs?: TabInfo[]; current?: string; sessions?: Record<
     toasts,
     notified,
     opened,
+    owned,
     panelCalls,
     confirms,
     prompts,
@@ -228,6 +231,44 @@ function button(root: Node | null, rowTitle: string, label: string): Node {
 }
 
 // ---- tests ---------------------------------------------------------------------------------------
+
+describe("X35 workflow agents in the desktop session lists", () => {
+  const HIDDEN = { hideFromList: true, badge: "wf" }
+  const SHOWN = { hideFromList: false, badge: "wf" }
+
+  test("X35 the agents' sessions are hidden and badged, once each; the parent never is", async () => {
+    const h = await started()
+    expect(h.owned).toEqual([["ses_c0", HIDDEN], ["ses_c1", HIDDEN]])
+    h.emit({ type: "rpc.dynamic-workflows.delta", serverId: "local", directory: DIR, data: { seq: 2, runs: [run()], agents: [agent(1, { tokens: 5 }), agent(2), agent(3, { sessionID: null })] } })
+    expect(h.owned.slice(2)).toEqual([["ses_c2", HIDDEN]])
+  })
+
+  test("X35 an agent opened in a tab is shown (the app also hides the tab of a hidden session), before the tab opens, and hidden again once it closes", async () => {
+    const h = await started()
+    const openTab = h.host.services.Tabs.Open
+    let atOpen: unknown
+    h.host.services.Tabs.Open = (spec) => {
+      atOpen = h.owned.at(-1)
+      return openTab(spec)
+    }
+    button(panel(h), "#0 agent 0", "Open session").props.onPress()
+    await flush()
+    expect(atOpen).toEqual(["ses_c0", SHOWN])
+    const parentTab = h.state.tabs[0]!
+    h.state.tabs = [parentTab, { kind: "session", server: "local", directory: DIR, sessionId: "ses_c0" }]
+    h.tabsChanged()
+    expect(h.owned.at(-1)).toEqual(["ses_c0", SHOWN])
+    h.state.tabs = [parentTab]
+    h.tabsChanged()
+    expect(h.owned.at(-1)).toEqual(["ses_c0", HIDDEN])
+  })
+
+  test("X35 an app without Sessions.SetOwner (contract 1.21) works as before", async () => {
+    const h = await started({ noSetOwner: true })
+    expect(h.owned).toEqual([])
+    expect(pill(h)!.label).toBe("wf 0/2 · 0 · $0")
+  })
+})
 
 describe("desktop companion host wiring (X28–X30)", () => {
   test("registers one composer pill, the `tree` panel (its launcher is the + menu entry; a mobile view) and the /wf command", async () => {

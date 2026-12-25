@@ -84,7 +84,8 @@ the workflow's result.
 
 ### `agent(prompt, opts?)`
 
-Runs one subagent: an opencode child session titled `[wf:<runId>] <label>`.
+Runs one subagent: an opencode child session titled `wf <workflow> #<index> · <label>`,
+archived as it starts so it stays out of the session lists.
 
 - Without `schema`, it resolves to the agent's final text.
 - With `schema`, it resolves to the validated object.

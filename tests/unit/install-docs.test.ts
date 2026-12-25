@@ -159,9 +159,9 @@ describe("GUI entry (desktop app companion, X28–X30)", () => {
     expect(join(ROOT, GUI_ENTRY)).toBe(join(guiDir, "init.ts"))
   })
 
-  test("the companion targets contract 1.21 (opencode 2.6.0): no 1.22-only API, and `server-write` (not `server-rpc`, unknown before 1.22) for the RPC", () => {
+  test("the companion targets contract 1.21 (opencode 2.6.0): no 1.22-only API (but the optional SetOwner, gui-contract.test.ts), and `server-write` (not `server-rpc`, unknown before 1.22) for the RPC", () => {
     for (const f of guiFiles()) {
-      expect(code(f)).not.toMatch(/\bui\.(tree|progressBar|collapsible|table|chart|tabs|slider)\b|\ballServers\b|\bSetOwner\b|\bAddMentionProvider\b|"server-rpc"|composer\.add|session\.row/)
+      expect(code(f)).not.toMatch(/\bui\.(tree|progressBar|collapsible|table|chart|tabs|slider)\b|\ballServers\b|\bAddMentionProvider\b|"server-rpc"|composer\.add|session\.row/)
     }
     const manifest = Bun.TOML.parse(readFileSync(join(guiDir, "plugin.toml"), "utf8")) as Record<string, unknown>
     expect(manifest).toMatchObject({ id: "dynamic-workflows", contract: "1.21", entry: "init.js", capabilities: ["server-write"] })

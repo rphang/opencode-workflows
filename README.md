@@ -69,7 +69,7 @@ or add the keyword **`ultracode`** to any request. The model never starts a work
 ![Parent session: the request, the workflow tool call and the confirmed-bugs table from the task notification](docs/assets/workflow-parent-session.png)
 
 <details>
-<summary>One of the agents: a skeptic child session, tagged <code>[wf:&lt;runId&gt;]</code></summary>
+<summary>One of the agents: a skeptic child session, opened from the live tree</summary>
 
 ![A skeptic child session that ends with its workflow_submit call](docs/assets/workflow-child-session.png)
 
@@ -117,11 +117,11 @@ run (6 agents, under a minute) is in [`demo/DEMO-OUTPUT.md`](demo/DEMO-OUTPUT.md
 - **Safe by default.** Workflows start only when you opt in. Scripts run in a sandbox with no
   filesystem, network or shell. Agents inherit your permission rules and never get more.
 - **Tested for parity.** 60 behaviors are each tracked against Claude Code in
-  [`docs/PARITY.md`](docs/PARITY.md), and each has at least one test. The 33 extensions beyond
-  Claude Code (`X01`–`X33`: per-agent retries, steering, the live progress tree, per-agent models, the per-agent
+  [`docs/PARITY.md`](docs/PARITY.md), and each has at least one test. The 35 extensions beyond
+  Claude Code (`X01`–`X35`: per-agent retries, steering, the live progress tree, per-agent models, the per-agent
   failure summary and outputs, idle-boundary steering and schema nudges, the freeform
   `workflow_script` tool, the TUI agent dialog and sidebar, waiting for background subagents, children cut
-  off from other sessions, and the desktop app companion) are specified and tested there the same way.
+  off from other sessions, agents kept out of the session lists, and the desktop app companion) are specified and tested there the same way.
 
 ## Requirements
 
@@ -488,6 +488,8 @@ steering and stop were checked live; the finish notice was not.
 - **Notifications.** When a run of a session open in a tab finishes, the app sends a system
   notification under your Agent (or, for a failed run, Errors) notification settings while its window
   is not in front. Clicking it opens the session. The window in front shows a toast instead.
+- **Session lists.** The sidebar leaves workflow agents out; one you open from the tree gets its tab and a
+  `wf` badge until you close it (opencode 2.6.4 or later).
 - From a workflow agent's own tab, the pill and the tree show the parent's run.
 
 ![The desktop app's composer pill "wf 3/5 · 54.6k · $0" above the composer, with its menu open: a heading "Workflow api-review" and one row, api-review 3/5 · 54.6k · $0](docs/assets/desktop-pill.png)
@@ -567,6 +569,7 @@ Plugin options (config install only, see [Install](#other-options)):
 | `sizeGuideline` | `unrestricted`, `small`, `medium` (default) or `large`: tells the model to aim for fewer than ∞, 5, 10 or 50 agents. |
 | `dataDir` | Where run transcripts are stored. Takes precedence over `OPENCODE_WORKFLOW_DATA_DIR`. |
 | `freeformTool: false` | Registers no `workflow_script` tool: the model launches new inline scripts with the `workflow` tool only. |
+| `archiveAgents: false` | Keeps workflow agents in the session lists. By default each agent's session is archived as it starts (opencode 2.5+). |
 | `rpcControl: false` | Makes the live tree's RPC read-only: the tree still shows runs, but its `x`, `p` and `m` keys (and any other RPC client) cannot stop, pause or message them. `/workflows msg` and `workflow_control` still work. See [Security model](#security-model). |
 
 ## Environment variables
@@ -582,6 +585,7 @@ Set them in the environment of the opencode server. They work with every install
 | `OPENCODE_WORKFLOW_RETRY_DELAY_MS` | `1000` | Base backoff in milliseconds before retrying a failed agent (`agent(prompt, {retries})`, X32); doubles per attempt up to 30 s. `0` retries at once. |
 | `MAX_STRUCTURED_OUTPUT_RETRIES` (or `OPENCODE_WORKFLOW_MAX_STRUCTURED_OUTPUT_RETRIES`) | `5` | Attempts a schema agent gets before `agent()` throws. |
 | `OPENCODE_WORKFLOW_FREEFORM` | unset (on) | `0`, `false`, `no` or `off` registers no `workflow_script` tool, like the `freeformTool: false` option. |
+| `OPENCODE_WORKFLOW_ARCHIVE_AGENTS` | unset (on) | `0`, `false`, `no` or `off` keeps workflow agents in the session lists, like the `archiveAgents: false` option. The desktop app (2.6.4+) hides them either way. |
 | `OPENCODE_WORKFLOW_RPC_CONTROL` | unset (on) | `0`, `false`, `no` or `off` makes the live tree's RPC read-only, like the `rpcControl: false` option. |
 | `OPENCODE_WORKFLOW_IDLE_HOOK` | unset (on) | `0`, `false`, `no` or `off` registers no `experimental.idle` hook (opencode 2.3+). Without it, a steering message that lands as an agent finishes still reaches it through an extra turn, and a schema agent that forgot `workflow_submit` is re-prompted in a new turn instead of nudged in the same one. It also turns off waiting for an agent's background subagents (opencode 2.3 runs them in the background): an agent that launched one is then read as soon as its turn ends. |
 | `OPENCODE_WORKFLOW_DATA_DIR` | `$XDG_DATA_HOME/opencode/workflows`, else `%LOCALAPPDATA%\opencode\workflows` (Windows) or `~/.local/share/opencode/workflows` | Run transcripts, stored as `<dir>/<sessionID>/<runId>/`. The `dataDir` plugin option wins over it. |
@@ -599,16 +603,18 @@ that check it:
 | ADAPTED | 1 | Same purpose, reached another way |
 | N/A | 1 | Cannot be done as an opencode plugin |
 
-The same file specifies the 33 extensions (status `EXT`, `X01`–`X33`): per-agent retries, steering (including the
+The same file specifies the 35 extensions (status `EXT`, `X01`–`X35`): per-agent retries, steering (including the
 opencode 2.3 idle-boundary flush and schema nudges), the live progress tree and its RPC, the
 per-agent model display, the per-agent failure summary and outputs, the freeform `workflow_script`
 tool, the TUI agent dialog and sidebar, waiting for background subagents, children cut off from
-other sessions, and the desktop app companion.
+other sessions, agents kept out of the session lists, and the desktop app companion.
 
-Most of the gaps come from one limit of opencode's plugin API: **a plugin cannot create a child
-session with a `parentID`**. So workflow agents aren't nested under your session in the UI, and
-opencode never shows their permission prompts. Upstream work to expose this:
-[anomalyco/opencode#47745](https://github.com/anomalyco/opencode/pull/47745).
+Workflow agents are not nested under your session. opencode lets a plugin set a `parentID`, but each
+time a nested session finishes a turn, opencode posts its reply to the parent and wakes it, and a plugin
+cannot turn that off. A run with ten agents would interrupt your session at least ten times. A nested
+session also ignores its own directory, which would break `isolation: 'worktree'`. So agents run as
+separate sessions, archived as they start to keep them out of your session lists; open them from the
+live tree. opencode never shows their permission prompts.
 
 ### Limitations
 
@@ -620,7 +626,7 @@ opencode never shows their permission prompts. Upstream work to expose this:
 | P50 | `/workflows` view | DEGRADED | A text view that appears on your next turn. In the TUI, the [live progress tree](#live-progress-tree-tui) is interactive (an extension). |
 | P56 | Approval before a run | DEGRADED | Plugins cannot ask. Set an opencode permission rule of `ask` on the `workflow` tool. |
 | P61 | Permission inheritance | DEGRADED | Rules are copied when the child session is created. |
-| P62 | Child session nesting | DEGRADED | Children are tagged `[wf:<runId>]` instead of being nested. |
+| P62 | Child session nesting | DEGRADED | Children are titled `wf <workflow> #<index> · <label>` and archived instead of being nested. |
 | P63 | Agent permission prompts | DEGRADED | An "ask" becomes "deny", so the agent carries on instead of hanging. |
 | P71 | Fan-out prefix stagger | DEGRADED | Not implemented: all agents start at once. |
 | P72 | Plugin-namespaced workflows | N/A | opencode plugins cannot ship `workflows/` folders for other plugins. |

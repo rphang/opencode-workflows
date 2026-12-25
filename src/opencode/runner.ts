@@ -111,6 +111,10 @@ export interface OpencodeRunnerOptions {
    */
   parentAgent?: string
   runId: string
+  /** The workflow's name, shown in the child sessions' titles (P62). */
+  workflowName?: string
+  /** Archive each child as it is created, so it stays out of the session lists (X34). Default true. */
+  archiveAgents?: boolean
   /** Supplies the parent session (defaults to ctx.session.get({sessionID: parentSessionID})). */
   getParent?: () => Promise<ParentSession | undefined>
   /** Shared with the registered workflow_submit tool. Default: a storage-backed registry. */
@@ -181,7 +185,14 @@ function defaultLabel(req: AgentRequest): string {
   if (req.opts.label) return req.opts.label
   const line = req.prompt.split(/\r?\n/).find((l) => l.trim() !== "")?.trim() ?? ""
   if (!line) return `agent ${req.index}`
-  return line.length > 60 ? line.slice(0, 57) + "..." : line
+  return clip(line, 60)
+}
+
+const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max - 3) + "..." : s)
+
+/** `wf <workflow> #<index> · <label>` (P62), the index as the tree shows it. The run id is in the metadata. */
+function childTitle(req: AgentRequest, workflowName?: string): string {
+  return `wf ${workflowName ? `${clip(workflowName, 40)} ` : ""}#${req.index} · ${defaultLabel(req)}`
 }
 
 /**
@@ -649,7 +660,7 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         if (phase) metadata.workflowPhase = phase
 
         const created = (await ctx.session.create({
-          title: `[wf:${request.runId}] ${defaultLabel(request)}`,
+          title: childTitle(request, options.workflowName),
           metadata,
           ...(chosen.agent ? { agent: chosen.agent } : {}),
           ...(resolved.model ? { model: resolved.model } : {}),
@@ -657,6 +668,9 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
           ...(worktree ? { location: { directory: worktree.directory } } : {}),
         })) as { id: string }
         sessionID = created.id
+        // X34: archived now, not when it finishes: the desktop app closes the open tab of a session that
+        // gets archived. It still runs, and opens from the tree. opencode 2.4 ignores the key.
+        if (options.archiveAgents !== false) await ctx.session.update({ sessionID, archived: true }).catch(() => {})
         update({ sessionID })
         requestedModel = formatModelRef(resolved.model)
         let sessionModel = (created as { model?: unknown }).model

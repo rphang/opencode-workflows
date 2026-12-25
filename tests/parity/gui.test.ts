@@ -15,6 +15,7 @@ import {
   entryKey,
   notifyPlan,
   OWN_ICONS,
+  ownerPlan,
   panelKey,
   panelLine,
   pillView,
@@ -376,5 +377,12 @@ describe("X30 finish notice", () => {
   test("X30 the translator interpolates `{{name}}` and falls back to the key", () => {
     expect(translator({ a: "Hi {{name}}, {{name}}" })("a", { name: "x" })).toBe("Hi x, x")
     expect(translator({})("missing.key")).toBe("missing.key")
+  })
+})
+
+describe("X35 workflow agents in the desktop session lists", () => {
+  test("X35 agents are hidden unless open in a tab, and only changes are sent", () => {
+    const marked = new Map([["ses_a", true], ["ses_b", false], ["ses_c", true]])
+    expect([...ownerPlan(["ses_a", "ses_b", "ses_new"], new Set(["ses_parent", "ses_c"]), marked)]).toEqual([["ses_b", true], ["ses_c", false], ["ses_new", true]])
   })
 })

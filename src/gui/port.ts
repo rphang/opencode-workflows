@@ -5,7 +5,8 @@
 // (@opencode/plugin/gui-experimental, contract 1.22 in 2.6.4) fit. Types only: nothing here exists at
 // runtime.
 //
-// Contract 1.21 (opencode 2.6.0–2.6.3) is the floor: nothing from 1.22 (ui.tree, progressBar,
+// Contract 1.21 (opencode 2.6.0–2.6.3) is the floor. `Sessions.SetOwner` (1.22) is optional and checked
+// for at run time (X35); nothing else from 1.22 (ui.tree, progressBar,
 // `allServers`, the `server-rpc` capability) is used. tsc cannot see that against the newer types, so
 // tests/unit/gui-contract.test.ts reads the host's `@since` tags and fails on a member newer than the
 // manifest's contract (it cannot see a newer overload of an older member). `N` is the host's node
@@ -85,6 +86,13 @@ export interface SessionInfo {
   version: number
 }
 
+/** How this plugin's sessions show in the app's lists (`Sessions.SetOwner`, contract 1.22). */
+export interface SessionOwner {
+  /** Hides the row and the tab. */
+  hideFromList?: boolean
+  badge?: string
+}
+
 export interface TabInfo {
   kind: string
   server: string
@@ -106,6 +114,8 @@ export interface Services {
     Routed(): SessionInfo | null
     /** Fires as this window routes another session, or none. */
     readonly RoutedChanged: Signal<[SessionInfo | undefined]>
+    /** Contract 1.22 (opencode 2.6.4): absent on older apps, so check before calling. */
+    SetOwner?(sessionId: string, owner?: SessionOwner): void
   }
   Tabs: {
     List(): TabInfo[]

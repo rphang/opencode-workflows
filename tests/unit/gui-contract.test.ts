@@ -105,6 +105,13 @@ function objectKeys(source: string): Set<string> {
 const host = hostMembers(fs.readFileSync(HOST_DTS, "utf8"))
 const floor = contractOf(MANIFEST)!
 
+/**
+ * Members newer than the floor that the companion uses only when the host has them. Each must be optional
+ * in the port, so TypeScript makes window.ts check for it.
+ */
+const OPTIONAL = new Set(["SessionsService.SetOwner"])
+const OPTIONAL_KEYS = new Set(["SetOwner", "hideFromList"])
+
 /** Why `iface.member` cannot be used on a `floor` host, or null when it can. */
 function problem(iface: string, member: string): string | null {
   const versions = host.get(iface)?.get(member)
@@ -145,6 +152,10 @@ describe("desktop companion stays within its manifest's contract", () => {
       const p = problem("WindowServices", s)
       if (p) problems.push(p)
       for (const m of portBlock(PORT, new RegExp(`^  ${s}: \\{`), "    ")) {
+        if (OPTIONAL.has(`${s}Service.${m}`)) {
+          expect(PORT).toMatch(new RegExp(`^    ${m}\\?\\(`, "m"))
+          continue
+        }
         const q = problem(`${s}Service`, m)
         if (q) problems.push(q)
       }
@@ -174,6 +185,6 @@ describe("desktop companion stays within its manifest's contract", () => {
       }
       return seen
     }
-    expect([...declared].filter(newerOnly)).toEqual([])
+    expect([...declared].filter((n) => newerOnly(n) && !OPTIONAL_KEYS.has(n))).toEqual([])
   })
 })

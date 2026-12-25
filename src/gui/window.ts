@@ -22,6 +22,7 @@ import {
   entryKey,
   notifyPlan,
   OWN_ICONS,
+  ownerPlan,
   PANEL_ID,
   panelLine,
   pillView,
@@ -95,6 +96,22 @@ export function setup<N>(ctx: Host<N>, ui: Ui<N>, clock: Clock = hostClock): voi
   }
   const currentServer = () => Servers.Current() || "local"
 
+  // ---- the agents' sessions in the app's lists (X35) ------------------------------------------
+
+  /** Agent sessions already marked → hidden or shown. */
+  const owned = new Map<string, boolean>()
+  const mark = (sessionID: string, hide: boolean) => {
+    if (typeof Sessions.SetOwner !== "function" || owned.get(sessionID) === hide) return
+    owned.set(sessionID, hide)
+    Sessions.SetOwner(sessionID, { hideFromList: hide, badge: "wf" })
+  }
+  /** Hides every known agent's session, except those open: hiding a session hides its tab too. */
+  const markAgents = () => {
+    const agents = [...entries.values()].flatMap((e) => [...e.sync.tree.agents.values()].flatMap((m) => [...m.values()]))
+    const ids = agents.flatMap((a) => (a.sessionID ? [a.sessionID] : []))
+    for (const [id, hide] of ownerPlan(ids, new Set(openSessions().map((s) => s.sessionID)), owned)) mark(id, hide)
+  }
+
   // ---- targets ------------------------------------------------------------------------------
 
   /** A session as the server has it (metadata, Location): a cached GET, refreshed with the session. */
@@ -143,7 +160,10 @@ export function setup<N>(ctx: Host<N>, ui: Ui<N>, clock: Clock = hostClock): voi
       rpc,
       // Every run of the Location: the pill, the panel and the notice filter by session.
       target: () => ({ directory, sessionID: null }),
-      onChange: bump,
+      onChange: () => {
+        if (!disposed) markAgents()
+        bump()
+      },
       onFinished: (e) => finished(serverID, e),
       schedule: (fn, ms) => clock.later(ms, fn),
     })
@@ -170,6 +190,7 @@ export function setup<N>(ctx: Host<N>, ui: Ui<N>, clock: Clock = hostClock): voi
     // Forget the view state of tabs that closed.
     const keep = new Set(open.map((s) => viewKey(s.serverID, s.sessionID)))
     for (const k of [...views.keys()]) if (!keep.has(k)) views.delete(k)
+    markAgents()
     if (plan.create.length || plan.dispose.length) bump()
   }
   /** From a render (which must not start requests): reconcile on the next frame. */
@@ -275,6 +296,8 @@ export function setup<N>(ctx: Host<N>, ui: Ui<N>, clock: Clock = hostClock): voi
   const runAction = async (a: Action, target: SessionTarget, view: ViewState, rows: Row[]) => {
     switch (a.type) {
       case "open":
+        // Only agents are marked; the parent's own session is never owned.
+        if (owned.has(a.sessionID)) mark(a.sessionID, false)
         Tabs.Open({ server: target.serverID, sessionId: a.sessionID, focus: true })
         return
       case "toast":

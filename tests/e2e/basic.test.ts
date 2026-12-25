@@ -116,7 +116,9 @@ describe.skipIf(!e2eEnabled())("e2e basic", () => {
       // P62: child sessions are tagged.
       const child = await server.session(project, t.agents[0].sessionID!)
       const info = child?.data ?? child
-      expect(String(info.title)).toStartWith(`[wf:${runId}]`)
+      expect(String(info.title)).toStartWith("wf ")
+      // X34: and archived, so they stay out of the session lists.
+      expect(info.time?.archived).toBeNumber()
       expect(info.metadata?.workflowRunId).toBe(runId)
       expect(info.metadata?.parentSessionID).toBe(r.sessionID)
       // X18: every agent records the model its child session reports.

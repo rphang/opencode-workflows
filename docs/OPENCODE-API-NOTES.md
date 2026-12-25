@@ -153,7 +153,9 @@ generic message). The idle hook, freeform input and background-subagent waits we
   mutually exclusive (a child is forced into its parent's location), and every `parentID` child
   posts a `<subagent>` report with its last reply into the parent's inbox (steer) after **every**
   completed round and wakes the parent (#63209; the opt-out was removed in #63413). The runner
-  therefore keeps creating root sessions (and P63 stays). Upstream's own `subagent` tool is now
+  therefore keeps creating root sessions (and P63 stays), archived with `session.update({archived: true})`
+  (2.5+) as they start: prompting does not unarchive one, and the desktop app closes the open tab of a
+  session when it is archived, so not at the end (X34). Upstream's own `subagent` tool is now
   always background (#63391): the call returns at once with the child's sessionID, the caller's
   turn may end, and the job's `<subagent>` report wakes the caller later
   (`core/tool/plugin/subagent.ts`). `session.wait()` is `awaitIdle` over executions only
