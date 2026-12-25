@@ -68,12 +68,12 @@
   "devDependencies": {
     "@opencode/cli": "2.6.4",
     "@opencode/plugin": "2.6.4",
-    "@opentui/core": "0.9.18",
-    "@opentui/solid": "0.9.18",
+    "@opentui/core": "0.9.19",
+    "@opentui/solid": "0.9.19",
     "@types/bun": "^1.4.2",
     "@types/node": "^26.6.2",
     "bun": "^1.4.2",
-    "solid-js": "1.9.17",
+    "solid-js": "2.0.6",
     "typescript": "^7.0.2"
   },
   "dependencies": {
@@ -93,6 +93,6 @@
     "opencode": ">=2.4.0 <3"
   },
   "overrides": {
-    "solid-js": "1.9.17"
+    "solid-js": "2.0.6"
   }
 }
