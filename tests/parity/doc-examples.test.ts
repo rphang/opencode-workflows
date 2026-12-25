@@ -71,9 +71,9 @@ describe("doc example: audit-routes", () => {
     expect(p.resultOf(await p.notification(0))).toEqual(["audited: src/routes/users.ts", "audited: src/routes/admin.ts"])
     const titles = p.fake.calls.create.map((c: any) => c.title)
     expect(titles).toEqual([
-      `[wf:${out.runId}] List every .ts file under src/routes/.`,
-      `[wf:${out.runId}] src/routes/users.ts`,
-      `[wf:${out.runId}] src/routes/admin.ts`,
+      `wf audit-routes #0 · List every .ts file under src/routes/.`,
+      `wf audit-routes #1 · src/routes/users.ts`,
+      `wf audit-routes #2 · src/routes/admin.ts`,
     ])
   })
 

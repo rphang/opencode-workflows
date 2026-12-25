@@ -34,6 +34,7 @@ import type { AgentOutcome, AgentRecord, AgentRequest, AgentRunner, Json, TokenU
 import { ZERO_USAGE } from "../types.ts"
 import { formatModelRef, resolveChildModel, type ModelRef } from "./model.ts"
 import {
+  CHILD_DENIED_CROSS_SESSION_TOOLS,
   CHILD_DENIED_INTERACTIVE_TOOLS,
   evaluatePermission,
   getAgentInfo,
@@ -110,6 +111,10 @@ export interface OpencodeRunnerOptions {
    */
   parentAgent?: string
   runId: string
+  /** The workflow's name, shown in the child sessions' titles (P62). */
+  workflowName?: string
+  /** Archive each child as it is created, so it stays out of the session lists (X34). Default true. */
+  archiveAgents?: boolean
   /** Supplies the parent session (defaults to ctx.session.get({sessionID: parentSessionID})). */
   getParent?: () => Promise<ParentSession | undefined>
   /** Shared with the registered workflow_submit tool. Default: a storage-backed registry. */
@@ -180,7 +185,14 @@ function defaultLabel(req: AgentRequest): string {
   if (req.opts.label) return req.opts.label
   const line = req.prompt.split(/\r?\n/).find((l) => l.trim() !== "")?.trim() ?? ""
   if (!line) return `agent ${req.index}`
-  return line.length > 60 ? line.slice(0, 57) + "..." : line
+  return clip(line, 60)
+}
+
+const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max - 3) + "..." : s)
+
+/** `wf <workflow> #<index> · <label>` (P62), the index as the tree shows it. The run id is in the metadata. */
+function childTitle(req: AgentRequest, workflowName?: string): string {
+  return `wf ${workflowName ? `${clip(workflowName, 40)} ` : ""}#${req.index} · ${defaultLabel(req)}`
 }
 
 /**
@@ -227,6 +239,16 @@ export const STEER_VERIFY_DELAYS_MS: readonly number[] = [0, 50, 150, 300, 600, 
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+/**
+ * opencode 2.6+ rejects a call on a missing session with a `SessionNotFoundError` (`_tag`, `sessionID`;
+ * `@opencode/protocol/errors`). Duck-typed: the plugin has no runtime import from opencode.
+ */
+export function isSessionNotFound(e: unknown, sessionID: string): boolean {
+  if (!e || typeof e !== "object") return false
+  const { _tag, sessionID: missing } = e as { _tag?: unknown; sessionID?: unknown }
+  return _tag === "SessionNotFoundError" && (missing === undefined || missing === sessionID)
+}
+
 export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunnerOptions): AgentRunner {
   const registry = options.registry ?? createSubmitRegistry(ctx.storage)
   const jobs = options.jobs ?? createJobTracker(ctx.storage)
@@ -268,14 +290,16 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
   async function childAgent(
     agentType: string | undefined,
     parent: ParentSession | undefined,
-  ): Promise<{ agent?: string; rules: PermissionRule[] } | { error: string }> {
+  ): Promise<{ agent?: string; rules: PermissionRule[]; model?: ModelRef } | { error: string }> {
     const parentAgentID = options.parentAgent ?? parent?.agent
     let parentAgent: AgentInfo | undefined
     if (parentAgentID) {
       parentAgent = await agentInfo(parentAgentID)
       if (!parentAgent) return { error: `cannot resolve the parent session's agent "${parentAgentID}"` }
     }
-    if (!agentType || agentType === parentAgentID) return { agent: parentAgentID, rules: [] }
+    if (!agentType) return { agent: parentAgentID, rules: [] }
+    // P27: an explicit agentType brings its definition's model (after opts.model, before the parent's).
+    if (agentType === parentAgentID) return { agent: parentAgentID, rules: [], ...(parentAgent?.model ? { model: parentAgent.model } : {}) }
     const chosen = await agentInfo(agentType)
     if (!chosen) return { error: `unknown agent "${agentType}" (agentType)` }
     if (chosen.mode === "primary") return { error: `agent "${agentType}" is a primary agent and cannot run as a subagent` }
@@ -283,7 +307,11 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
     if (evaluatePermission(SUBAGENT_PERMISSION, chosen.id, parentRules) === "deny") {
       return { error: `agent "${agentType}" is denied as a subagent by the parent's permission rules` }
     }
-    return { agent: chosen.id, rules: (parentAgent?.permissions ?? []).filter((r) => r.effect !== "allow").map((r) => ({ ...r })) }
+    return {
+      agent: chosen.id,
+      rules: (parentAgent?.permissions ?? []).filter((r) => r.effect !== "allow").map((r) => ({ ...r })),
+      ...(chosen.model ? { model: chosen.model } : {}),
+    }
   }
 
   return {
@@ -578,17 +606,19 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         } catch (e) {
           warn(`could not read parent session: ${errMsg(e)}; using opencode defaults`)
         }
-        const resolved = await resolveChildModel(ctx, {
-          requested: request.opts.model,
-          effort: request.opts.effort,
-          parentModel: parent?.model,
-        })
-        for (const w of resolved.warnings) warn(w)
-        if (stopReason) return stoppedOutcome()
-
         // Child agent (P27, P61): validated before anything is created.
         const chosen = await childAgent(request.opts.agentType, parent)
         if ("error" in chosen) return { status: "failed", retryable: false, error: chosen.error, usage }
+        if (stopReason) return stoppedOutcome()
+
+        // Model (P25, P26, P27): opts.model, then the agentType's own model, then the parent's.
+        const resolved = await resolveChildModel(ctx, {
+          requested: request.opts.model,
+          effort: request.opts.effort,
+          agentModel: chosen.model,
+          parentModel: parent?.model,
+        })
+        for (const w of resolved.warnings) warn(w)
         if (stopReason) return stoppedOutcome()
 
         // Worktree isolation (P28).
@@ -616,6 +646,8 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         const permissions: PermissionRule[] = [...chosen.rules, ...(parent?.permissions ?? []).map((r) => ({ ...r }))]
         // P63: interactive tools (question forms) would wait forever in a session nobody sees.
         for (const tool of CHILD_DENIED_INTERACTIVE_TOOLS) permissions.push({ action: tool, resource: "*", effect: "deny" })
+        // X33: no reaching other sessions (opencode 2.6 cross-session tools); the orchestrator stays the only channel.
+        for (const tool of CHILD_DENIED_CROSS_SESSION_TOOLS) permissions.push({ action: tool, resource: "*", effect: "deny" })
         for (const tool of denied) permissions.push({ action: tool, resource: "*", effect: "deny" })
         permissions.push({ action: SUBMIT_TOOL_NAME, resource: "*", effect: schema ? "allow" : "deny" })
 
@@ -628,7 +660,7 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         if (phase) metadata.workflowPhase = phase
 
         const created = (await ctx.session.create({
-          title: `[wf:${request.runId}] ${defaultLabel(request)}`,
+          title: childTitle(request, options.workflowName),
           metadata,
           ...(chosen.agent ? { agent: chosen.agent } : {}),
           ...(resolved.model ? { model: resolved.model } : {}),
@@ -636,6 +668,9 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
           ...(worktree ? { location: { directory: worktree.directory } } : {}),
         })) as { id: string }
         sessionID = created.id
+        // X34: archived now, not when it finishes: the desktop app closes the open tab of a session that
+        // gets archived. It still runs, and opens from the tree. opencode 2.4 ignores the key.
+        if (options.archiveAgents !== false) await ctx.session.update({ sessionID, archived: true }).catch(() => {})
         update({ sessionID })
         requestedModel = formatModelRef(resolved.model)
         let sessionModel = (created as { model?: unknown }).model
@@ -717,6 +752,10 @@ export function createOpencodeRunner(ctx: RunnerContext, options: OpencodeRunner
         return await main()
       } catch (e) {
         if (stopReason) return stoppedOutcome()
+        if (sessionID && isSessionNotFound(e, sessionID)) {
+          // Deleted (by the user) while it ran: say so, and never retry it in a new session (X32).
+          return { status: "failed", retryable: false, error: `agent session ${sessionID} was deleted while the agent ran`, usage, sessionID }
+        }
         await refreshUsage()
         return { status: "failed", error: errMsg(e), usage, sessionID }
       } finally {

@@ -479,3 +479,81 @@ describe("journal message lines (X06)", () => {
     expect(r.cursor.take(1, "b")).toBeUndefined()
   })
 })
+
+// ---------------------------------------------------------------- ReplayCursor hand-back order (P41)
+
+describe("ReplayCursor turn(): cached results come back in the previous run's completion order", () => {
+  /** Takes `index` and records when its turn comes. */
+  function takeAndWatch(c: ReplayCursor, index: number, key: string, seen: number[]) {
+    expect(c.take(index, key)).toBeDefined()
+    void c.turn(index).then(() => seen.push(index))
+  }
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+
+  test("P41 a taken entry waits until every entry that finished before it was handed back", async () => {
+    // Previous run: started 0..3, finished 1, 2, 0, 3 (journal lines are in completion order).
+    const c = new ReplayCursor([entry(1, "B"), entry(2, "D"), entry(0, "A"), entry(3, "C")])
+    const seen: number[] = []
+    takeAndWatch(c, 0, "A", seen)
+    takeAndWatch(c, 1, "B", seen)
+    await flush()
+    expect(seen).toEqual([1]) // 0 finished after 2, which the script has not started yet
+    takeAndWatch(c, 2, "D", seen)
+    await flush()
+    expect(seen).toEqual([1, 2, 0])
+    takeAndWatch(c, 3, "C", seen)
+    await flush()
+    expect(seen).toEqual([1, 2, 0, 3])
+    expect(c.hits).toBe(4)
+    c.close()
+  })
+
+  test("P41 the order is the position of the LAST line for an index", async () => {
+    const c = new ReplayCursor([entry(0, "A", "failed"), entry(1, "B"), entry(0, "A", "completed", "retry")])
+    const seen: number[] = []
+    takeAndWatch(c, 0, "A", seen)
+    await flush()
+    expect(seen).toEqual([])
+    takeAndWatch(c, 1, "B", seen)
+    await flush()
+    expect(seen).toEqual([1, 0])
+    c.close()
+  })
+
+  test("P41 a divergence hands back every held entry at once, and later turns resolve at once", async () => {
+    const c = new ReplayCursor([entry(1, "B"), entry(0, "A"), entry(2, "C")])
+    const seen: number[] = []
+    takeAndWatch(c, 0, "A", seen)
+    await flush()
+    expect(seen).toEqual([])
+    expect(c.take(1, "B edited")).toBeUndefined()
+    await flush()
+    expect(seen).toEqual([0])
+    c.close()
+  })
+
+  test("P41 when the script stops starting agents in the recorded order, held entries come back after stallMs", async () => {
+    const c = new ReplayCursor([entry(1, "B"), entry(0, "A"), entry(2, "C")], new Set(), undefined, { stallMs: 20 })
+    const seen: number[] = []
+    takeAndWatch(c, 0, "A", seen)
+    await flush()
+    expect(seen).toEqual([])
+    await new Promise((r) => setTimeout(r, 40))
+    expect(seen).toEqual([0])
+    expect(c.diverged).toBe(false) // matching stays positional: B at index 1 is still a hit
+    takeAndWatch(c, 1, "B", seen)
+    takeAndWatch(c, 2, "C", seen)
+    await flush()
+    expect(seen).toEqual([0, 1, 2])
+    c.close()
+  })
+
+  test("P41 close() hands back every held entry", async () => {
+    const c = new ReplayCursor([entry(1, "B"), entry(0, "A")])
+    const seen: number[] = []
+    takeAndWatch(c, 0, "A", seen)
+    c.close()
+    await flush()
+    expect(seen).toEqual([0])
+  })
+})

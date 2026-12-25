@@ -7,6 +7,7 @@ import { join } from "node:path"
 import {
   e2eEnabled,
   findSyntheticNotification,
+  guiWarnings,
   parseNotification,
   parseRunEvents,
   readTranscript,
@@ -185,6 +186,11 @@ describe("harness: isolation", () => {
     // opencode walks up from the project to the home dir for AGENTS.md files; OPENCODE_TEST_HOME moves that home.
     expect(env.OPENCODE_TEST_HOME).toBe(SANDBOX)
   })
+
+  test("P53 sandboxEnv points CLAUDE_CONFIG_DIR into the sandbox (the user's real ~/.claude/workflows is never loaded)", () => {
+    const env = sandboxEnv()
+    expect(env.CLAUDE_CONFIG_DIR).toBe(join(SANDBOX, "e2e-claude"))
+  })
 })
 
 describe("harness: retry decision", () => {
@@ -202,5 +208,23 @@ describe("harness: retry decision", () => {
   test("never retries once any tool ran, nor a no-tool turn in an existing session", () => {
     expect(shouldRetryRun(withTool, {})).toBe(false)
     expect(shouldRetryRun(refusal, { session: "ses_x" })).toBe(false)
+  })
+})
+
+describe("harness: GUI warnings in the server log", () => {
+  // The lines opencode 2.6's plugin loader writes (packages/core/src/plugin/module.ts), as --print-logs shows them.
+  const line = (message: string) => `timestamp=2026-01-01T00:00:00.000Z level=WARN run=x message="${message}" pluginID=dynamic-workflows role=server`
+
+  test("finds the legacy-bundle and invalid-manifest warnings, and nothing in a clean log", () => {
+    const log = [
+      line("loading plugin"),
+      line("legacy Electron .cjs GUI bundle is no longer supported; migrate to Psychoscript plugin.toml"),
+      line("ignoring invalid ./gui-experimental export"),
+      line("ignoring invalid or escaped ./gui-experimental plugin.toml manifest"),
+      line("ignoring unreadable ./gui-experimental plugin.toml manifest"),
+      'timestamp=x level=INFO message="watcher started" path=/p/dist/gui/plugin.toml',
+    ].join("\n")
+    expect(guiWarnings(log)).toHaveLength(4)
+    expect(guiWarnings(line("loading plugin") + "\n" + line("Failed to fetch models.dev"))).toEqual([])
   })
 })

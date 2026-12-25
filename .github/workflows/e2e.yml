@@ -50,6 +50,11 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
+      # The X28 desktop check in tests/e2e/commands.test.ts serves the built dist/gui/ and is
+      # skipped without it.
+      - name: Build
+        run: npm run build
+
       # The harness isolates every opencode process under .sandbox/ (XDG_* dirs),
       # so the runner's home is never used.
       - name: Live e2e suite

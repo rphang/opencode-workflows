@@ -1,6 +1,6 @@
 # Live end-to-end tests
 
-`tests/e2e/` drives the **real** opencode CLI (the pinned `@opencode/cli` 2.5.1 devDependency) against the plugin, with real model calls.
+`tests/e2e/` drives the **real** opencode CLI (the pinned `@opencode/cli` 2.6.4 devDependency) against the plugin, with real model calls.
 These tests are opt-in: they cost money (about $0.20 per full run) and take about 2 minutes.
 
 ```sh
@@ -29,6 +29,8 @@ set to enable the suites (`OPENAI_API_KEY=unused`).
   up to the home directory (or to the project root when the project is outside home), so a sandbox
   inside this repo would otherwise give the live models this repo's contributor `AGENTS.md`. With the
   home moved to `.sandbox`, the walk stops there. Never put an `AGENTS.md` in `.sandbox/` itself.
+  It sets `CLAUDE_CONFIG_DIR=.sandbox/e2e-claude` too, so the plugin never loads your own Claude
+  Code workflows from `~/.claude/workflows/` (P53).
 - **Project.** `createProject(name, files)` makes a fresh `git init` repo under
   `.sandbox/e2e-<name>-<ts>`. The plugin is loaded from
   `.opencode/plugins/workflows.js`, which contains one line:
@@ -188,36 +190,26 @@ agent failed with that error. The finished-run image therefore stays the 2.0.15 
 
 ### Desktop app (macOS)
 
-The `desktop-*.png` README images were taken in the macOS desktop app 2.3.0, driven over the Chrome
-DevTools Protocol with `playwright-core` (`connectOverCDP`), in a profile that shares nothing with
-your own:
+The `desktop-*` README images were taken in the native macOS app 2.6.5, in a profile that shares nothing
+with your own. The app has no DevTools port, so it is driven with real clicks and window captures:
 
-1. `npm run build`, then copy `dist`, `workflows`, `package.json` and `node_modules` to a directory
-   outside your home (for example `/Users/Shared/<sandbox>/plugin`). The app can show a plugin's path,
-   and a path under your home shows your user name.
-2. Start the app with an empty environment: `env -i` with `HOME`, `XDG_*` and
-   `OPENCODE_TEST_HOME` under the sandbox, `OPENCODE_DESKTOP_TEST_ROOT=<sandbox>/root` (the app keeps
-   its data, config, cache, state and window state there), `PATH=/usr/bin:/bin:/usr/sbin:/sbin`,
-   then `/Applications/OpenCode.app/Contents/MacOS/OpenCode --remote-debugging-port=<port>`. A
-   packaged build ignores `OPENCODE_DESKTOP_REMOTE_DEBUGGING_PORT`; the switch works and binds to
-   127.0.0.1. Put `{"plugins":["file:///<sandbox>/plugin"],"model":"opencode/deepseek-v4.1-flash-free"}`
-   in `<sandbox>/root/config/opencode/opencode.json`.
-3. The app's background service listens on a fixed port, so a second one fails with "Managed service
-   port … is already in use" while your own service runs. Set another port with the sandbox
-   environment (`opencode service set port <port>`, which writes `<sandbox>/root/config/opencode/service.json`)
-   and press Restart.
-4. First-launch onboarding creates `~/Documents/Default Project`, using the real Documents folder
-   whatever `HOME` is, and opens it. Wipe `<sandbox>/root/data` and `<sandbox>/root/desktop/drafts.sqlite*`
-   (keep `opencode.settings`, which records that onboarding is done), restart, and create the session
-   in the demo project with `opencode api POST /api/session` and `{"location":{"directory":…}}`. Run
-   every sandbox `opencode` command from the demo project: the CLI registers its working directory as
-   a project on the server it talks to.
+1. `npm run build`, then copy `dist`, `workflows`, `package.json` and production `node_modules` to a
+   directory outside your home (for example `/Users/Shared/<sandbox>/plugin`). The app shows project and
+   plugin paths, and a path under your home shows your user name.
+2. Put `{"plugins":["file:///<sandbox>/plugin"],"model":"opencode/deepseek-v4.1-flash-free"}` in
+   `<sandbox>/config/opencode/opencode.json`. With the sandbox environment, run
+   `opencode service set port <port>`: the default port is taken while your own service runs.
+3. Start `/Applications/OpenCode.app/Contents/MacOS/OpenCode` with `env -i` and `HOME`, `XDG_*`,
+   `OPENCODE_TEST_HOME` and `CLAUDE_CONFIG_DIR` under the sandbox. Enable the plugin in the trust prompt.
+4. Terminal needs Screen Recording (`screencapture -o -l <window id>`) and Accessibility (clicks, typing,
+   resizing the window to 1280×800). macOS grants them per app, so run those commands from one hidden
+   Terminal job: a new Terminal window would cover the app and take the clicks.
 5. The demo project has the `slow_step` plugin (4 s per call) and a saved workflow: three quick
-   agents (one with `effort:'low'`, one on `opencode/glm-5.3-flash-free`), two agents that call
-   `slow_step` ten times, and a `Report` phase labeled and run on `opencode/mimo-v2.6-flash-free`.
-   Type the request in the composer (the `Prompt` textbox), then click the pill, its menu row, a row's
-   Message and Stop buttons, and Open session (while the run is still active, to see the pill there). Screenshots are `page.screenshot` at the window's
-   device scale factor (2).
+   agents (one with `effort:'low'`, one on `opencode/mimo-v2.6-flash-free`), two agents that call
+   `slow_step` ten times, and a `Report` phase on `opencode/mimo-v2.6-flash-free`. Create the session with
+   `POST /api/session` and `{"location":{"directory":…}}`, open it, type the request, then click the pill,
+   its row, and a row's Message, Stop and Open session buttons. The GIF is built with ffmpeg from
+   captures taken during the same run.
 6. Quit only the app and the `opencode-cli serve --service` whose paths are in your sandbox.
 
 Seen on 2.3.0: the pill appeared 2 s after the launch (`wf 0/5 · 0 · $0`), its menu row opened the
@@ -234,14 +226,14 @@ scope switch wrapped its label and description side by side.
 
 | File | Test | PARITY IDs |
 |------|------|------------|
-| `basic.test.ts` | Inline script: `parallel` of 3 agents, then a 2-item `pipeline`, then a schema agent. Checks the tool output shape; that the launch returns before the notification; that the notification arrives with `status`, `result`, `usage` (`agent_count` 6, tokens, duration) and wakes the parent; the transcript dir (`script.js` equals the input, 6 journal lines `{type:"result", index, key(sha256), status, sessionID}`, `agents/0..5.json`, `run.json` phases Fan 3/3, Pipe 2/2, Shape 1/1, logs); and child session tagging (title `[wf:<runId>]`, metadata `workflowRunId`, `parentSessionID`). | P02 P06 P40 P20 P21 P29 P30 P32 P33 P62 |
+| `basic.test.ts` | Inline script: `parallel` of 3 agents, then a 2-item `pipeline`, then a schema agent. Checks the tool output shape; that the launch returns before the notification; that the notification arrives with `status`, `result`, `usage` (`agent_count` 6, tokens, duration) and wakes the parent; the transcript dir (`script.js` equals the input, 6 journal lines `{type:"result", index, key(sha256), status, sessionID}`, `agents/0..5.json`, `run.json` phases Fan 3/3, Pipe 2/2, Shape 1/1, logs); and child session tagging (title `wf …`, metadata `workflowRunId`, `parentSessionID`; archived). | P02 P06 P40 P20 P21 P29 P30 P32 P33 P62 X34 |
 | `basic.test.ts` | A script with `import` and a TS annotation returns `async_launched` with `error`, a `scriptPath`, and no `run.json`, journal or agents. | P03 P13 P14 P04 |
 | `resume.test.ts` | Run 1 goes through a relative `scriptPath`. The file is then edited (call 2 changed, call 3 added) and relaunched with `resumeFromRunId`. Call 0 is `cached` with the identical value and no new session; calls 1 and 2 run live; the new run has a new id and its journal holds all 3 results. Then `resumeFromRunId:"wf_doesnotexist…"` fails with `nothing to resume` and runs nothing. | P41 P42 P04 |
 | `nesting.test.ts` | A child agent is told to call `workflow` if it has it. Its session has deny rules for `workflow`, `workflow_control` and `workflow_submit`; it makes no workflow tool call; no run dir exists for it; it answers `NO_WORKFLOW_TOOL`. | P60 |
 | `saved.test.ts` | `.opencode/workflows/greet.js` runs by `name` with `args:"bob"`. `/e2e-greet alice` (the command API) runs it with `args` set to the rest of the line. The command list has `e2e-greet`, `workflows`, `workflow-authoring` and `deep-research`, and does not have a non-literal-meta file. `/workflows` lists both runs, and `/workflows <runId>` shows one run. | P53 P05 P11 P50 P54 |
 | `worktree.test.ts` | Two `isolation:'worktree'` agents run in `wf-<runId>-<i>` session locations. The clean one is removed and reports no `worktree`. The one that wrote `wt-proof.txt` is kept: its `agents/1.json.worktree` holds the file, the main checkout does not, and it appears in `git worktree list`. | P28 |
 | `stop.test.ts` | `workflow_control stop_agent` on a streaming agent: its `agent()` returns `null` (`log first=null`) and it is journaled `failed` / "stopped by user". The next agent starts; `workflow_control stop` then gives a notification with status `stopped` and a resume hint, the journal shows that agent as `stopped` (not failed), and both child sessions have outcome `interrupted`. | P51 P44 |
-| `commands.test.ts` | No model calls. `/workflow-authoring` and `/workflows` post synthetic text (API reference; "No workflow runs") without starting an assistant turn. With `OPENCODE_DISABLE_WORKFLOWS=1`, the plugin is active but registers no workflow commands. | P58 P50 P57 P54 |
+| `commands.test.ts` | No model calls. `/workflow-authoring` and `/workflows` post synthetic text (API reference; "No workflow runs") without starting an assistant turn. With `OPENCODE_DISABLE_WORKFLOWS=1`, the plugin is active but registers no workflow commands. With a built checkout (`npm run build`; skipped otherwise), a project lists the repo in its `opencode.json`: `GET /api/plugin` shows `features.gui`, `GET /api/plugin/gui?id=dynamic-workflows` answers with `dist/gui/plugin.toml`, and the server log has no GUI warning (`legacy Electron .cjs GUI bundle`, `ignoring invalid ./gui-experimental …`). | P58 P50 P57 P54 X28 (served manifest only) |
 | `steer.test.ts` | A second project plugin adds a 3-second `slow_step` tool. The child is told to call it four times; during the first call `/workflows msg <runId> 0 …` (through `POST /api/session/:id/command`) replies `#0 stepper sent`. The result is the steered answer, the child made fewer than 4 calls, its context holds the `<orchestrator-message>` before that answer, `agents/0.json` shows the message `delivered`, the journal has the `message` line and `steered:true`. Relaunching with `resumeFromRunId` runs agent 0 live (new session, original answer). A last case sends the message as the final step starts: it is either answered (that reply is the result) or refused (`finishing`/`finished`), and the child's last reply is always the result. | X01 X03 X06 P41 |
 | `results.test.ts` | Two cases. (1) Two agents, empty result: the notification has `<diagnostics>` with `workflow_control {action:"result", runId:"…"}`, and in a later turn the parent is asked to call `{"action":"result","runId":…,"agent":"beta"}`. The child prompts spell the markers out ("the word BETA, then a hyphen, then the number 5512") so the marker in an output can only come from the return value; the detail view prints the prompt. The test accepts either path and logs which one ran: with `agent`, the detail (`Agent #1 "beta" of run …` and `Return value (text, …)` then `BETA-5512`); without it, the list, whose `#1 "beta" completed … → BETA-5512` preview row must show the value. Observed with `opencode/space-bunny-free`: one run dropped `agent`, filled `agentIndex:0`, `offset:0` and `location:"project"` instead, and got the list (only the list path ran). A later run sent `agent:"beta"` and got the detail view with `BETA-5512`. The detail path is always covered by `tests/parity/results.test.ts`. (2) A partial failure, in natural language ("ultracode… tell me which regions were confirmed… Do not relaunch"): 2 of 4 agents fail at once (unknown `agentType`). The notification has `<agent-failures>2 of 4 agents returned no result`; the parent makes at most 3 `workflow_control` calls before the notification, reads no transcript file, relaunches nothing, and its reply names both failed regions. Passed live with the free parents `opencode/nemotron-3-ultra-free` (twice) and `opencode/space-bunny-free`: 0 `workflow_control` calls before the notification and 0 tool calls after it in every run, with the right reason given ("unknown agent type `no-such-agent`"). | X21 X20 P79 P77 |
 

@@ -225,6 +225,8 @@ export interface FakeAgent {
   id: string
   mode: "subagent" | "primary" | "all"
   permissions: { action: string; resource: string; effect: "allow" | "deny" | "ask" }[]
+  /** The agent definition's own model (opencode `Agent.Info.model`). */
+  model?: { providerID: string; id: string; variant?: string }
 }
 
 /** Mirrors opencode 2.0.15's built-ins: build/plan are primary (plan denies edit), explore/general are subagents. */
@@ -611,11 +613,12 @@ export function createFakeCtx(opts: FakeCtxOptions = {}) {
         return structuredClone(need(input.sessionID).messages)
       },
       /** Live: a rename publishes a durable Session.Renamed event (touches the session's location). */
-      async update(input: { sessionID: string; title?: string; permissions?: any[] }) {
+      async update(input: { sessionID: string; title?: string; permissions?: any[]; archived?: boolean }) {
         calls.update.push(input)
         const s = need(input.sessionID)
         if (input.title !== undefined) s.info.title = input.title
         if (input.permissions !== undefined) s.info.permissions = input.permissions
+        if (input.archived !== undefined) s.info.time.archived = input.archived ? 2 : undefined
       },
       async interrupt(input: { sessionID: string; resume?: boolean }) {
         calls.interrupt.push(input)

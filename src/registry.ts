@@ -2,8 +2,13 @@
 //
 // Discovery order (first hit wins on a name clash):
 //   1. project  — every `.opencode/workflows/` from cwd up to the repo root, closest first
-//   2. personal — `<XDG_CONFIG_HOME or ~/.config>/opencode/workflows/`
-//   3. bundled  — this package's `workflows/` directory
+//   2. project  — every Claude Code `.claude/workflows/` on the same path, closest first
+//   3. personal — `<XDG_CONFIG_HOME or ~/.config>/opencode/workflows/`
+//   4. personal — Claude Code's `<CLAUDE_CONFIG_DIR or ~/.claude>/workflows/`
+//   5. bundled  — this package's `workflows/` directory
+// The `.claude` directories are a read-only interop source (P53): a script saved by Claude Code
+// runs here too, an `.opencode` workflow wins a name clash at the same level, and `save` never
+// writes there.
 // Each `*.js` file is keyed by its `meta.name`. A file whose meta is not a pure literal (or is
 // missing) is skipped entirely (P11) — it does not shadow a valid workflow further away.
 // Within one directory, files are read in sorted file-name order, so duplicates resolve
@@ -38,6 +43,8 @@ export interface RegistryOptions {
   home?: string
   /** Bundled workflows directory (default: BUNDLED_WORKFLOWS_DIR). */
   bundledDir?: string
+  /** Explicit Claude Code config dir (overrides CLAUDE_CONFIG_DIR/home); read-only dir = <it>/workflows. */
+  claudeConfigDir?: string
 }
 
 export interface SaveOptions {
@@ -52,6 +59,8 @@ export interface SaveOptions {
 }
 
 const DIR_PARTS = [".opencode", "workflows"] as const
+/** Claude Code's project directory: read, never written (P53). */
+const CLAUDE_DIR_PARTS = [".claude", "workflows"] as const
 
 /** This package's bundled workflows directory. */
 export const BUNDLED_WORKFLOWS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "workflows")
@@ -96,6 +105,23 @@ export function personalWorkflowsDir(env: Record<string, string | undefined> = p
   return path.join(base, "opencode", "workflows")
 }
 
+/** Claude Code's personal dir: `<CLAUDE_CONFIG_DIR or ~/.claude>/workflows` (read-only here). */
+export function claudePersonalWorkflowsDir(env: Record<string, string | undefined> = process.env, home: string = os.homedir()): string {
+  const dir = env.CLAUDE_CONFIG_DIR
+  return path.join(dir && dir.trim() !== "" ? dir : path.join(home, ".claude"), "workflows")
+}
+
+/** Every candidate project `.claude/workflows` directory (Claude Code interop), closest first. */
+export function claudeProjectWorkflowDirs(cwd: string): string[] {
+  return ancestorsToRoot(cwd).map((d) => path.join(d, ...CLAUDE_DIR_PARTS))
+}
+
+/** Claude Code's personal workflows dir for these registry options. */
+export function claudePersonalDir(opts: RegistryOptions): string {
+  if (opts.claudeConfigDir) return path.join(opts.claudeConfigDir, "workflows")
+  return claudePersonalWorkflowsDir(opts.env ?? process.env, opts.home ?? os.homedir())
+}
+
 function personalDir(opts: { env?: Record<string, string | undefined>; configHome?: string; home?: string }): string {
   if (opts.configHome) return path.join(opts.configHome, "opencode", "workflows")
   return personalWorkflowsDir(opts.env ?? process.env, opts.home ?? os.homedir())
@@ -128,7 +154,9 @@ function readDir(dir: string, origin: WorkflowOrigin): ResolvedWorkflow[] {
 function sources(cwd: string, opts: RegistryOptions): [string, WorkflowOrigin][] {
   return [
     ...projectWorkflowDirs(cwd).map((d): [string, WorkflowOrigin] => [d, "project"]),
+    ...claudeProjectWorkflowDirs(cwd).map((d): [string, WorkflowOrigin] => [d, "project"]),
     [personalDir(opts), "personal"],
+    [claudePersonalDir(opts), "personal"],
     [opts.bundledDir ?? BUNDLED_WORKFLOWS_DIR, "bundled"],
   ]
 }

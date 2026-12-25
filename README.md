@@ -69,7 +69,7 @@ or add the keyword **`ultracode`** to any request. The model never starts a work
 ![Parent session: the request, the workflow tool call and the confirmed-bugs table from the task notification](docs/assets/workflow-parent-session.png)
 
 <details>
-<summary>One of the agents: a skeptic child session, tagged <code>[wf:&lt;runId&gt;]</code></summary>
+<summary>One of the agents: a skeptic child session, opened from the live tree</summary>
 
 ![A skeptic child session that ends with its workflow_submit call](docs/assets/workflow-child-session.png)
 
@@ -110,29 +110,30 @@ run (6 agents, under a minute) is in [`demo/DEMO-OUTPUT.md`](demo/DEMO-OUTPUT.md
   In the desktop app (experimental), a composer pill and a side panel show the same tree
   ([Desktop app](#desktop-app-experimental)).
 - **The model each agent really ran on (extension).** Every agent records its actual model as
-  `provider/model#variant` (from the script's `model`, else the parent session's model, plus the
-  `effort` variant). It is shown in the tree, in `/workflows <runId>` and `workflow_control` status,
+  `provider/model#variant` (from the script's `model`, else the `agentType` agent's own model, else the
+  parent session's model, plus the `effort` variant). It is shown in the tree, in `/workflows <runId>` and `workflow_control` status,
   and saved in `agents/<i>.json`. If opencode runs an agent on another model than the one requested,
   the agent gets a warning.
 - **Safe by default.** Workflows start only when you opt in. Scripts run in a sandbox with no
   filesystem, network or shell. Agents inherit your permission rules and never get more.
 - **Tested for parity.** 60 behaviors are each tracked against Claude Code in
-  [`docs/PARITY.md`](docs/PARITY.md), and each has at least one test. The 32 extensions beyond
-  Claude Code (`X01`–`X32`: per-agent retries, steering, the live progress tree, per-agent models, the per-agent
+  [`docs/PARITY.md`](docs/PARITY.md), and each has at least one test. The 35 extensions beyond
+  Claude Code (`X01`–`X35`: per-agent retries, steering, the live progress tree, per-agent models, the per-agent
   failure summary and outputs, idle-boundary steering and schema nudges, the freeform
-  `workflow_script` tool, the TUI agent dialog and sidebar, waiting for background subagents, and the desktop app
-  companion) are specified and tested there the same way.
+  `workflow_script` tool, the TUI agent dialog and sidebar, waiting for background subagents, children cut
+  off from other sessions, agents kept out of the session lists, and the desktop app companion) are specified and tested there the same way.
 
 ## Requirements
 
-- **opencode 2.4 or a later 2.x release; tested on 2.4.3 and 2.5.1.** The plugin no longer depends on
+- **opencode 2.4 or a later 2.x release; tested on 2.4.3, 2.5.1 and 2.6.4.** The desktop app part
+  needs 2.6 (see [Desktop app](#desktop-app-experimental)). The plugin no longer depends on
   opencode's internal script runtime (it runs scripts on psychoscript, the interpreter opencode
   itself uses), so a new opencode release usually keeps working; a daily canary job tests each new
   release and reports what breaks. Features that need a newer API than the host has turn themselves
   off instead of failing. For opencode 2.3.x use the plugin's 0.3.x releases, for 2.0.15 the 0.2.x
   releases. opencode v1 is not supported, because the plugin uses the v2 plugin API. Check your
   version with `opencode --version`. One way to install a given version is the npm package:
-  `npm install -g @opencode/cli@2.5.1` (this needs Node.js and npm).
+  `npm install -g @opencode/cli@2.6.4` (this needs Node.js and npm).
   See [opencode's docs](https://opencode.ai/docs) for other install methods.
 - **Nothing else for the plugin.** opencode downloads and installs npm plugins itself, so the
   plugin needs no Node, Bun or npm of its own (your opencode install method might).
@@ -179,7 +180,7 @@ testing). If it doesn't, run `opencode service restart` or restart the TUI.
 
   ```text
   ID                 VERSION  SOURCE
-  dynamic-workflows  0.5.0    @rphang/opencode-workflows
+  dynamic-workflows  0.6.0    @rphang/opencode-workflows
   ```
 
   The first `opencode` command after an install starts the background service, and `plugin list`
@@ -191,7 +192,7 @@ testing). If it doesn't, run `opencode service restart` or restart the TUI.
 
 | I want to… | Do this |
 |---|---|
-| Pin a version | `opencode plugin add @rphang/opencode-workflows@0.5.0`, or `"plugins": ["@rphang/opencode-workflows@0.5.0"]` |
+| Pin a version | `opencode plugin add @rphang/opencode-workflows@0.6.0`, or `"plugins": ["@rphang/opencode-workflows@0.6.0"]` |
 | Pass plugin options | `"plugins": [{ "package": "@rphang/opencode-workflows", "options": { "sizeGuideline": "small" } }]` (see [Configuration](#configuration)) |
 | Install for one project only | The same `plugins` entry in `<project>/opencode.json`. Worktree agents then need that config committed, so the global install is recommended. |
 | Update | Unpinned installs track `latest`. opencode checks for updates every 24 h; run `opencode plugin check`, then `opencode plugin update @rphang/opencode-workflows`. To update a pinned install, change the version in the config. |
@@ -463,44 +464,53 @@ curl -u opencode:$OPENCODE_PASSWORD -H "content-type: application/json" \
 
 ### Desktop app (experimental)
 
-opencode's desktop app (2.3) can load a plugin's GUI part, and this plugin ships one
-(`dist/gui-experimental.cjs`, the `./gui-experimental` export). opencode marks this plugin API as
-experimental. The pill (also in a workflow agent's own tab), the tree panel, steering and stop were
-checked live in the macOS desktop app 2.3.0 (the screenshots below); the finish notice was not.
+opencode's desktop app (**2.6 or later**) can load a plugin's GUI part, and this plugin ships one: a
+Psychoscript GUI plugin folder, `dist/gui/` (the `./gui-experimental` export names its
+`plugin.toml`). opencode marks this plugin API as experimental. On opencode 2.5 and earlier (the
+Electron app) the desktop app shows none of it; use the plugin's 0.5.x releases there.
+
+![A run in the desktop app: the request, the composer pill, the live tree, a message to one agent, stopping another, and the final report](docs/assets/desktop-workflow.gif)
+
+Checked live in desktop 2.6.5 on macOS: the pill, the tree panel, messages, stop, and opening an agent.
+The finish notice is only tested against a fake host.
 
 - **Composer pill.** While a run of the session is active, a pill above the composer shows
   `wf <done>/<total> · <tokens> · $<cost>` (`+n` when more runs are active). It turns orange when a
   run is paused or has warnings, and red when a run has an error or a failed agent. Click it for one
   row per active run; a row opens the tree on that run.
 - **Tree panel.** "Workflows: toggle the live progress tree" in the command palette (or `/wf`, or the
-  side panel's `+` menu) opens the tree in the side panel. It shows the same runs, phases and agents as
+  side panel's `+` menu, where the panel lists itself) opens the tree in the side panel. It shows the same runs, phases and agents as
   the TUI tree, with buttons on each row: fold, open the agent's (or the run's) session in a tab,
   pause/resume the run, stop (after a confirmation), message and urgent message (see
   [Steering](#steering-a-running-agent)). A switch at the top shows every run of the project instead
   of this session's.
 - **Notifications.** When a run of a session open in a tab finishes, the app sends a system
-  notification under your Agent (or, for a failed run, Errors) notification settings. Clicking it
-  opens the session. If none was shown (for example because the app has focus), you get a toast.
+  notification under your Agent (or, for a failed run, Errors) notification settings while its window
+  is not in front. Clicking it opens the session. The window in front shows a toast instead.
+- **Session lists.** The sidebar leaves workflow agents out; one you open from the tree gets its tab and a
+  `wf` badge until you close it (opencode 2.6.4 or later).
 - From a workflow agent's own tab, the pill and the tree show the parent's run.
 
-![The desktop app's composer pill "wf 3/5 · 54.6k · $0" above the composer, with its menu open: a heading "Workflow api-review" and one row, api-review 3/5 · 54.6k · $0](docs/assets/desktop-pill.png)
+![The desktop app's composer pill "wf 2/5 · 62.9k · $0" above the composer, with its menu open: one row, api-review 2/5 · 62.9k · $0](docs/assets/desktop-pill.png)
 
-![The tree in the desktop app's side panel next to the session: the api-review run, its Scan phase with three completed agents on their models and two running slow agents with stop, message and urgent-message buttons, and the Report phase, not started yet (◌ 0/0), with its model label](docs/assets/desktop-tree-panel.png)
+![The tree in the desktop app's side panel next to the session: the api-review run, its Scan phase with two completed agents on their models and three running agents with open, stop, message and urgent-message buttons, and the Report phase, not started yet (0/0), with its model label](docs/assets/desktop-tree-panel.png)
 
 | Steer an agent | Stop an agent | Finished run |
 |---|---|---|
 | ![The message dialog for #4 slow listener, with the text "Also end your reply with STEERED-OK." and the note that the agent reads it at its next step boundary](docs/assets/desktop-steer.png) | ![The Stop agent confirmation for #3 slow stepper, with the toast that confirms the message sent to #4](docs/assets/desktop-stop.png) | ![The parent session's report after the task notification; the tree shows the completed run (6/6, 1 steered), #3 stopped by user and the Report phase's agent](docs/assets/desktop-done.png) |
 
-The desktop screenshots come from opencode desktop 2.3.0 on macOS, in a sandboxed profile with a demo
+The desktop images come from opencode desktop 2.6.5 on macOS, in a sandboxed profile with a demo
 project, the same `slow_step` demo tool and free `opencode/*` models (the parent on
 `opencode/deepseek-v4.1-flash-free`).
 
-The app loads the GUI part for the plugins of its own server: list the plugin in `plugins` in
-`opencode.json(c)` and install it from npm or a built directory (see
-[Install](docs/INSTALL.md#the-desktop-app-part-experimental)); a single-file loader has no GUI part.
-The GUI then talks to the server plugin through its `dynamic-workflows` RPC on each session's own
-server. If a server runs no copy of the plugin (or an older one), the pill stays hidden there and the
-panel says the workflows are not available.
+The native desktop app loads the GUI part only from its own local server: list the plugin in
+`plugins` in your global `opencode.json(c)` or in an open project's, and install it from npm or a built
+directory (see [Install](docs/INSTALL.md#the-desktop-app-part-experimental)); a single-file loader has
+no GUI part, and the web UI never loads GUI plugins. The first time, the app asks whether to enable
+the plugin and lists the capability it declares (`server-write`, to call the server plugin); it asks
+again after each release of the plugin. The GUI then talks to the server plugin through its
+`dynamic-workflows` RPC on each session's own server. If a server runs no copy of the plugin (or an
+older one), the pill stays hidden there and the panel says the workflows are not available.
 
 ### Saved workflows
 
@@ -513,13 +523,20 @@ You can also write these files by hand. Every valid script in them becomes a `/<
 its `meta.whenToUse` shows in the command description and the `workflow` tool description. If two
 have the same name, the closest project directory wins, and project wins over personal.
 
+Workflows saved by Claude Code also load, read-only: `.claude/workflows/` in the project (every one
+from the working directory up to the repository root) and `~/.claude/workflows/`
+(`$CLAUDE_CONFIG_DIR/workflows/` if set). An `.opencode` workflow wins a name clash with a `.claude`
+one at the same level (project or personal), and `save` never writes into `.claude/`.
+
 ### Resume
 
 Each run has a transcript directory with `script.js`, `journal.jsonl` (one line per finished agent,
 in completion order), `run.json` and `agents/<i>.json`. After a stop, a failure or a script edit, ask the model to relaunch
-with `resumeFromRunId`. The longest unchanged prefix of `agent()` calls returns cached results at
-once. Everything from the first changed or unfinished call onward runs live. A cached agent keeps
-the model it ran on in the original run.
+with `resumeFromRunId`. The longest unchanged prefix of `agent()` calls returns cached results
+without running anything, in the order the earlier run finished them, so an unedited script is a
+100% cache hit even when `pipeline()` or `parallel()` stages finished out of order. Everything from
+the first changed or unfinished call onward runs live. A cached agent keeps the model it ran on in
+the original run.
 
 ## Script API
 
@@ -551,6 +568,7 @@ Plugin options (config install only, see [Install](#other-options)):
 | `sizeGuideline` | `unrestricted`, `small`, `medium` (default) or `large`: tells the model to aim for fewer than ∞, 5, 10 or 50 agents. |
 | `dataDir` | Where run transcripts are stored. Takes precedence over `OPENCODE_WORKFLOW_DATA_DIR`. |
 | `freeformTool: false` | Registers no `workflow_script` tool: the model launches new inline scripts with the `workflow` tool only. |
+| `archiveAgents: false` | Keeps workflow agents in the session lists. By default each agent's session is archived as it starts (opencode 2.5+). |
 | `rpcControl: false` | Makes the live tree's RPC read-only: the tree still shows runs, but its `x`, `p` and `m` keys (and any other RPC client) cannot stop, pause or message them. `/workflows msg` and `workflow_control` still work. See [Security model](#security-model). |
 
 ## Environment variables
@@ -566,6 +584,7 @@ Set them in the environment of the opencode server. They work with every install
 | `OPENCODE_WORKFLOW_RETRY_DELAY_MS` | `1000` | Base backoff in milliseconds before retrying a failed agent (`agent(prompt, {retries})`, X32); doubles per attempt up to 30 s. `0` retries at once. |
 | `MAX_STRUCTURED_OUTPUT_RETRIES` (or `OPENCODE_WORKFLOW_MAX_STRUCTURED_OUTPUT_RETRIES`) | `5` | Attempts a schema agent gets before `agent()` throws. |
 | `OPENCODE_WORKFLOW_FREEFORM` | unset (on) | `0`, `false`, `no` or `off` registers no `workflow_script` tool, like the `freeformTool: false` option. |
+| `OPENCODE_WORKFLOW_ARCHIVE_AGENTS` | unset (on) | `0`, `false`, `no` or `off` keeps workflow agents in the session lists, like the `archiveAgents: false` option. The desktop app (2.6.4+) hides them either way. |
 | `OPENCODE_WORKFLOW_RPC_CONTROL` | unset (on) | `0`, `false`, `no` or `off` makes the live tree's RPC read-only, like the `rpcControl: false` option. |
 | `OPENCODE_WORKFLOW_IDLE_HOOK` | unset (on) | `0`, `false`, `no` or `off` registers no `experimental.idle` hook (opencode 2.3+). Without it, a steering message that lands as an agent finishes still reaches it through an extra turn, and a schema agent that forgot `workflow_submit` is re-prompted in a new turn instead of nudged in the same one. It also turns off waiting for an agent's background subagents (opencode 2.3 runs them in the background): an agent that launched one is then read as soon as its turn ends. |
 | `OPENCODE_WORKFLOW_DATA_DIR` | `$XDG_DATA_HOME/opencode/workflows`, else `%LOCALAPPDATA%\opencode\workflows` (Windows) or `~/.local/share/opencode/workflows` | Run transcripts, stored as `<dir>/<sessionID>/<runId>/`. The `dataDir` plugin option wins over it. |
@@ -583,16 +602,18 @@ that check it:
 | ADAPTED | 1 | Same purpose, reached another way |
 | N/A | 1 | Cannot be done as an opencode plugin |
 
-The same file specifies the 32 extensions (status `EXT`, `X01`–`X32`): per-agent retries, steering (including the
+The same file specifies the 35 extensions (status `EXT`, `X01`–`X35`): per-agent retries, steering (including the
 opencode 2.3 idle-boundary flush and schema nudges), the live progress tree and its RPC, the
 per-agent model display, the per-agent failure summary and outputs, the freeform `workflow_script`
-tool, the TUI agent dialog and sidebar, waiting for background subagents, and the desktop app
-companion.
+tool, the TUI agent dialog and sidebar, waiting for background subagents, children cut off from
+other sessions, agents kept out of the session lists, and the desktop app companion.
 
-Most of the gaps come from one limit of opencode's plugin API: **a plugin cannot create a child
-session with a `parentID`**. So workflow agents aren't nested under your session in the UI, and
-opencode never shows their permission prompts. Upstream work to expose this:
-[anomalyco/opencode#47745](https://github.com/anomalyco/opencode/pull/47745).
+Workflow agents are not nested under your session. opencode lets a plugin set a `parentID`, but each
+time a nested session finishes a turn, opencode posts its reply to the parent and wakes it, and a plugin
+cannot turn that off. A run with ten agents would interrupt your session at least ten times. A nested
+session also ignores its own directory, which would break `isolation: 'worktree'`. So agents run as
+separate sessions, archived as they start to keep them out of your session lists; open them from the
+live tree. opencode never shows their permission prompts.
 
 ### Limitations
 
@@ -604,7 +625,7 @@ opencode never shows their permission prompts. Upstream work to expose this:
 | P50 | `/workflows` view | DEGRADED | A text view that appears on your next turn. In the TUI, the [live progress tree](#live-progress-tree-tui) is interactive (an extension). |
 | P56 | Approval before a run | DEGRADED | Plugins cannot ask. Set an opencode permission rule of `ask` on the `workflow` tool. |
 | P61 | Permission inheritance | DEGRADED | Rules are copied when the child session is created. |
-| P62 | Child session nesting | DEGRADED | Children are tagged `[wf:<runId>]` instead of being nested. |
+| P62 | Child session nesting | DEGRADED | Children are titled `wf <workflow> #<index> · <label>` and archived instead of being nested. |
 | P63 | Agent permission prompts | DEGRADED | An "ask" becomes "deny", so the agent carries on instead of hanging. |
 | P71 | Fan-out prefix stagger | DEGRADED | Not implemented: all agents start at once. |
 | P72 | Plugin-namespaced workflows | N/A | opencode plugins cannot ship `workflows/` folders for other plugins. |
@@ -650,7 +671,9 @@ Also:
 - **Agents get your permissions, never more.** Each child session copies the parent session's rules
   and runs as the parent's current agent, so Plan mode's edit ban still applies. With a different
   `agentType`, the parent agent's deny and ask rules are added on top. In every child, `workflow`,
-  `workflow_control`, `workflow_submit` and `question` are denied, and any "ask" becomes "deny".
+  `workflow_control`, `workflow_submit` and `question` are denied, and any "ask" becomes "deny". On
+  opencode 2.6+, the cross-session tools (`opencode.session.create` and `.prompt`) are denied too, so
+  an agent cannot prompt your session or others.
 - **`scriptPath` reads only files you could read anyway**: the project, this session's runs and the
   personal workflows directory, plus directories your `external_directory` rules allow. Anything else
   raises opencode's usual approval prompt on the `workflow` tool call (opencode 2.3+), where "always"
@@ -699,11 +722,12 @@ Each agent is a full opencode session with its own context. The cost grows with 
 agents, and a big fan-out can use many times the tokens of a single chat. For example, the run in
 [`demo/DEMO-OUTPUT.md`](demo/DEMO-OUTPUT.md) used 6 agents and about 155k tokens.
 
-- Agents use the parent session's model unless the script sets `model`. A script can pick a cheaper
+- Agents use the parent session's model unless the script sets `model` or picks an `agentType` whose
+  definition sets one. A script can pick a cheaper
   model or `effort: 'low'` for mechanical stages. The tree and `/workflows <runId>` show which model
   each agent actually ran on.
-- A run with more than 25 agents gets a large-workflow warning (advisory only). With
-  `sizeGuideline`, the threshold is that guideline's count.
+- A run with more than 25 agents, or whose projected token total passes 1.5M, gets a large-workflow
+  warning (advisory only). With `sizeGuideline`, the agent threshold is that guideline's count.
 - Hard limits per run: at most `min(16, CPUs - 2)` agents at once (extra calls queue), 1000 agents in
   total, and 4096 items per `parallel()`/`pipeline()` call.
 - Use a token `budget` (see [Usage](#asking-for-a-workflow)) for a hard ceiling.

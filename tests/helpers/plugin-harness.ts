@@ -255,6 +255,8 @@ export interface Harness {
   base: string
   projectDir: string
   configHome: string
+  /** Isolated Claude Code config dir (stands in for ~/.claude). */
+  claudeHome: string
   dataDir: string
   store: RunStore
   setup(opts?: SetupOptions): Promise<ReturnType<typeof extend>>
@@ -332,6 +334,7 @@ export async function createHarness(): Promise<Harness> {
   const base = await mkdtemp(join(tmpdir(), "wf-parity-"))
   const projectDir = join(base, "proj")
   const configHome = join(base, "config")
+  const claudeHome = join(base, "claude-home")
   const dataDir = join(base, "data")
   mkdirSync(join(projectDir, ".git"), { recursive: true })
   mkdirSync(configHome, { recursive: true })
@@ -341,6 +344,7 @@ export async function createHarness(): Promise<Harness> {
     base,
     projectDir,
     configHome,
+    claudeHome,
     dataDir,
     store: new RunStore({ root: dataDir }),
     async setup(opts: SetupOptions = {}) {
@@ -348,11 +352,13 @@ export async function createHarness(): Promise<Harness> {
       opts.ctx?.(p.ctx)
       const runner = opts.runner ?? new FakeRunner()
       const createRunner: PluginDeps["createRunner"] = opts.real
-        ? ({ ctx, parentSessionID, parentAgent, runId, registry, live, jobs }) =>
+        ? ({ ctx, parentSessionID, parentAgent, runId, workflowName, archiveAgents, registry, live, jobs }) =>
             createOpencodeRunner(ctx as any, {
               parentSessionID,
               parentAgent,
               runId,
+              workflowName,
+              archiveAgents,
               registry,
               live,
               jobs,
@@ -363,7 +369,7 @@ export async function createHarness(): Promise<Harness> {
       const deps: PluginDeps = {
         env: { XDG_CONFIG_HOME: configHome, ...opts.env },
         dataDir,
-        registryOptions: { configHome },
+        registryOptions: { configHome, claudeConfigDir: claudeHome },
         watch: false,
         summaryThrottleMs: 5,
         createRunner,

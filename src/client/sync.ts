@@ -87,24 +87,37 @@ function eventDirectory(e: RpcEvent): string | undefined {
   return typeof dir === "string" ? dir : undefined
 }
 
+// Fields are declared and set in the constructor (no class fields: the desktop bundle parses as ES2021).
 export class TreeSync {
-  readonly tree: TreeStore
+  declare readonly tree: TreeStore
   /** The last `list` succeeded or events arrive: the RPC is there. */
-  available = false
+  declare available: boolean
   /** One line for the view ("" when there is nothing to say). */
-  status = ""
-  state: SyncState = "loading"
+  declare status: string
+  declare state: SyncState
   /** Failed list calls since the last success (or reset). */
-  attempt = 0
-  private syncing: Promise<void> | undefined
-  private again = false
-  private lastKey: string | undefined
-  private cancelRetry: (() => void) | undefined
-  private readonly cleanups: (() => void)[] = []
-  private disposed = false
+  declare attempt: number
+  declare private readonly opts: SyncOptions
+  declare private syncing: Promise<void> | undefined
+  declare private again: boolean
+  declare private lastKey: string | undefined
+  declare private cancelRetry: (() => void) | undefined
+  declare private readonly cleanups: (() => void)[]
+  declare private disposed: boolean
 
-  constructor(private readonly opts: SyncOptions) {
+  constructor(opts: SyncOptions) {
+    this.opts = opts
     this.tree = opts.tree ?? new TreeStore()
+    this.available = false
+    this.status = ""
+    this.state = "loading"
+    this.attempt = 0
+    this.syncing = undefined
+    this.again = false
+    this.lastKey = undefined
+    this.cancelRetry = undefined
+    this.cleanups = []
+    this.disposed = false
   }
 
   /** Subscribes to the RPC events and runs the first sync. */

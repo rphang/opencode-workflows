@@ -6,6 +6,7 @@ import {
   BUNDLED_WORKFLOWS_DIR,
   findRepoRoot,
   listWorkflows,
+  claudePersonalWorkflowsDir,
   personalWorkflowsDir,
   projectWorkflowDirs,
   resolveWorkflow,
@@ -19,6 +20,7 @@ import { AUTHORING_REFERENCE, TOOL_DESCRIPTION } from "../../src/authoring.ts"
 let tmp: string
 let repo: string
 let configHome: string
+let claudeHome: string
 let emptyBundled: string
 
 const wf = (name: string, extra = "") => `export const meta = { name: '${name}', description: 'desc of ${name}'${extra} }\nreturn '${name}'\n`
@@ -28,14 +30,15 @@ function write(file: string, content: string) {
   fs.writeFileSync(file, content)
 }
 
-/** Isolated options: no real ~/.config, no real bundled dir unless asked. */
-const iso = () => ({ configHome, bundledDir: emptyBundled })
+/** Isolated options: no real ~/.config or ~/.claude, no real bundled dir unless asked. */
+const iso = () => ({ configHome, claudeConfigDir: claudeHome, bundledDir: emptyBundled })
 
 beforeEach(() => {
   tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wf-registry-")))
   repo = path.join(tmp, "repo")
   fs.mkdirSync(path.join(repo, ".git"), { recursive: true })
   configHome = path.join(tmp, "config")
+  claudeHome = path.join(tmp, "claude-home")
   emptyBundled = path.join(tmp, "bundled")
   fs.mkdirSync(emptyBundled, { recursive: true })
 })
@@ -180,14 +183,79 @@ describe("discovery (P53)", () => {
 
   test("personal dir defaults to XDG_CONFIG_HOME from env option", () => {
     write(path.join(configHome, "opencode", "workflows", "p.js"), wf("via-env"))
-    const r = resolveWorkflow("via-env", repo, { env: { XDG_CONFIG_HOME: configHome }, bundledDir: emptyBundled })
+    const r = resolveWorkflow("via-env", repo, { env: { XDG_CONFIG_HOME: configHome }, claudeConfigDir: claudeHome, bundledDir: emptyBundled })
     expect(r?.origin).toBe("personal")
   })
 
   test("bundled dir defaults to the real one and includes deep-research", () => {
-    const r = resolveWorkflow("deep-research", repo, { configHome })
+    const r = resolveWorkflow("deep-research", repo, { configHome, claudeConfigDir: claudeHome })
     expect(r?.origin).toBe("bundled")
     expect(r?.path).toBe(path.join(BUNDLED_WORKFLOWS_DIR, "deep-research.js"))
+  })
+})
+
+describe("Claude Code .claude/workflows (P53)", () => {
+  test("claudePersonalWorkflowsDir honors CLAUDE_CONFIG_DIR, else ~/.claude", () => {
+    expect(claudePersonalWorkflowsDir({ CLAUDE_CONFIG_DIR: "/x/cc" }, "/home/u")).toBe(path.join("/x/cc", "workflows"))
+    expect(claudePersonalWorkflowsDir({}, "/home/u")).toBe(path.join("/home/u", ".claude", "workflows"))
+  })
+
+  test("project and personal .claude/workflows are listed with their origin", () => {
+    write(path.join(repo, ".claude", "workflows", "a.js"), wf("cc-proj"))
+    write(path.join(claudeHome, "workflows", "b.js"), wf("cc-pers"))
+    const byName = Object.fromEntries(listWorkflows(repo, iso()).map((w) => [w.meta.name, w]))
+    expect(byName["cc-proj"]!.origin).toBe("project")
+    expect(byName["cc-proj"]!.path).toBe(path.join(repo, ".claude", "workflows", "a.js"))
+    expect(byName["cc-pers"]!.origin).toBe("personal")
+    expect(byName["cc-pers"]!.path).toBe(path.join(claudeHome, "workflows", "b.js"))
+  })
+
+  test("CLAUDE_CONFIG_DIR from the env option locates the personal .claude dir", () => {
+    write(path.join(claudeHome, "workflows", "b.js"), wf("cc-env"))
+    const r = resolveWorkflow("cc-env", repo, { configHome, bundledDir: emptyBundled, env: { CLAUDE_CONFIG_DIR: claudeHome } })
+    expect(r?.path).toBe(path.join(claudeHome, "workflows", "b.js"))
+  })
+
+  test(".opencode wins over .claude at the same level; project .claude beats personal", () => {
+    write(path.join(repo, ".opencode", "workflows", "x.js"), wf("dup", ", whenToUse: 'opencode'"))
+    write(path.join(repo, ".claude", "workflows", "x.js"), wf("dup", ", whenToUse: 'claude'"))
+    write(path.join(configHome, "opencode", "workflows", "y.js"), wf("dup2", ", whenToUse: 'personal opencode'"))
+    write(path.join(claudeHome, "workflows", "y.js"), wf("dup2", ", whenToUse: 'personal claude'"))
+    write(path.join(repo, ".claude", "workflows", "z.js"), wf("dup3", ", whenToUse: 'project claude'"))
+    write(path.join(configHome, "opencode", "workflows", "z.js"), wf("dup3", ", whenToUse: 'personal opencode'"))
+    expect(resolveWorkflow("dup", repo, iso())?.meta.whenToUse).toBe("opencode")
+    expect(resolveWorkflow("dup2", repo, iso())?.meta.whenToUse).toBe("personal opencode")
+    expect(resolveWorkflow("dup3", repo, iso())?.meta.whenToUse).toBe("project claude")
+    const list = listWorkflows(repo, iso())
+    expect(list.find((w) => w.meta.name === "dup")?.meta.whenToUse).toBe("opencode")
+    expect(list.filter((w) => w.meta.name === "dup")).toHaveLength(1)
+  })
+
+  test("any .opencode dir on the path beats a closer .claude dir", () => {
+    const pkg = path.join(repo, "pkg")
+    write(path.join(repo, ".opencode", "workflows", "x.js"), wf("same", ", whenToUse: 'root opencode'"))
+    write(path.join(pkg, ".claude", "workflows", "x.js"), wf("same", ", whenToUse: 'pkg claude'"))
+    write(path.join(repo, ".claude", "workflows", "y.js"), wf("cc", ", whenToUse: 'root claude'"))
+    write(path.join(pkg, ".claude", "workflows", "y.js"), wf("cc", ", whenToUse: 'pkg claude'"))
+    expect(resolveWorkflow("same", pkg, iso())?.meta.whenToUse).toBe("root opencode")
+    // Between .claude dirs the closest wins, as in Claude Code.
+    expect(resolveWorkflow("cc", pkg, iso())?.meta.whenToUse).toBe("pkg claude")
+  })
+
+  test(".claude dirs above the repo root are not scanned", () => {
+    write(path.join(tmp, ".claude", "workflows", "above.js"), wf("above"))
+    expect(resolveWorkflow("above", repo, iso())).toBeUndefined()
+  })
+
+  test("never a save target: saving writes to .opencode even when only .claude/workflows exists", () => {
+    fs.mkdirSync(path.join(repo, ".claude", "workflows"), { recursive: true })
+    fs.mkdirSync(path.join(claudeHome, "workflows"), { recursive: true })
+    const p = saveWorkflow({ source: wf("saved"), name: "saved", location: "project", cwd: repo })
+    expect(p).toBe(path.join(repo, ".opencode", "workflows", "saved.js"))
+    const q = saveWorkflow({ source: wf("saved"), name: "saved", location: "personal", cwd: repo, configHome, claudeConfigDir: claudeHome } as any)
+    expect(q).toBe(path.join(configHome, "opencode", "workflows", "saved.js"))
+    expect(fs.readdirSync(path.join(repo, ".claude", "workflows"))).toEqual([])
+    expect(fs.readdirSync(path.join(claudeHome, "workflows"))).toEqual([])
   })
 })
 

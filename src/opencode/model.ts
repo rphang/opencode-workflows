@@ -1,4 +1,6 @@
-// Model selection for workflow child sessions (PARITY P25 model override, P26 effort -> variant).
+// Model selection for workflow child sessions (PARITY P25 model override, P26 effort -> variant,
+// P27 an agentType's own model). Precedence, as for Claude Code subagents: the script's `opts.model`,
+// then the agent definition's model, then the parent session's model.
 //
 // opencode model refs are `{providerID, id, variant?}`; scripts pass `"provider/model[#variant]"`
 // (the provider is everything before the FIRST slash, so `openrouter/anthropic/x` works) or a
@@ -81,6 +83,8 @@ export interface ResolveModelInput {
   /** `opts.model` from the script. */
   requested?: string
   effort?: Effort
+  /** The `agentType` agent definition's own model (opencode `Agent.Info.model`); wins over the parent's. */
+  agentModel?: ModelRef
   /** Parent session's model (default for children). */
   parentModel?: ModelRef
 }
@@ -106,7 +110,8 @@ export async function resolveChildModel(ctx: ModelContext, input: ResolveModelIn
     return models
   }
 
-  let model: ModelRef | undefined = input.parentModel ? { ...input.parentModel } : undefined
+  const base = input.agentModel ?? input.parentModel
+  let model: ModelRef | undefined = base ? { ...base } : undefined
   let explicitVariant = false
   if (input.requested !== undefined && input.requested.trim() !== "") {
     const parsed = parseModelRef(input.requested)
@@ -114,12 +119,12 @@ export async function resolveChildModel(ctx: ModelContext, input: ResolveModelIn
       model = parsed
       explicitVariant = parsed.variant !== undefined
     } else {
-      const alias = resolveAlias(await getModels(), input.requested, input.parentModel?.providerID)
+      const alias = resolveAlias(await getModels(), input.requested, base?.providerID)
       if (alias) model = alias
       else
         warnings.push(
           `model "${input.requested}" not found (expected "provider/model" or a known model name); using the ${
-            model ? "parent session's" : "default"
+            input.agentModel ? "agent's" : model ? "parent session's" : "default"
           } model`,
         )
     }
@@ -138,7 +143,7 @@ export async function resolveChildModel(ctx: ModelContext, input: ResolveModelIn
           `effort "${input.effort}" ignored: model ${model.providerID}/${model.id} has no matching variant` +
             (available.size ? ` (variants: ${[...available].join(", ")})` : " (no variants)"),
         )
-        // The parent's variant (e.g. "default") stays; an alias/explicit ref has none.
+        // The parent's or the agent's variant (e.g. "default") stays; an alias/explicit ref has none.
       }
     }
   }

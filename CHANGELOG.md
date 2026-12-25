@@ -8,6 +8,84 @@ may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+### Added
+
+- Workflows that Claude Code saved now load as `/<name>` commands too, read-only: `.claude/workflows/`
+  in the project (from the working directory up to the repository root) and `~/.claude/workflows/`
+  (`$CLAUDE_CONFIG_DIR/workflows/` if set). An `.opencode` workflow wins a name clash at the same
+  level, and `save` never writes into `.claude/` (P53).
+  The live e2e harness sets `CLAUDE_CONFIG_DIR` inside its sandbox, and the registry unit tests pass
+  their own Claude Code config dir, so tests never load your own Claude Code workflows.
+- The Large workflow warning also fires when a run's projected token total passes 1.5M, as in Claude
+  Code, not only above 25 agents. Once 3 agents have finished, each unfinished agent is projected at
+  their mean usage. Cache reads are left out, because opencode's session totals count the cached
+  context again on every step. The warning stays advisory and appears at most once per run (P55).
+- Workflow agents no longer fill your session lists ([#30](https://github.com/rphang/opencode-workflows/issues/30)).
+  Each agent's session is archived as it starts (opencode 2.5+); it still runs, and opens from the live
+  tree. Set `archiveAgents: false` or `OPENCODE_WORKFLOW_ARCHIVE_AGENTS=0` to keep them listed (X34).
+- The desktop app (2.6.4+) hides workflow agents from its sidebar, and badges one you open with `wf` (X35).
+
+### Changed
+
+- Agent sessions are titled `wf <workflow> #<index> · <label>` instead of `[wf:<runId>] <label>`. The
+  run id is still in the session's metadata (`workflowRunId`) (P62).
+- Scripts now run on psychoscript 0.20.0 (was 0.3.0), the interpreter version opencode 2.6.x uses.
+  Scripts can use typed arrays, `ArrayBuffer`, `DataView` and `Array.fromAsync`. A default `sort()`
+  orders numbers numerically and needs a comparator for objects, and `String(fn)` returns the
+  function's source. The determinism and isolation guards are unchanged:
+  `crypto.getRandomValues()` on a typed array also throws, and `Atomics`, `queueMicrotask` and
+  `performance` stay unavailable.
+- A failed run reports its error on one line that ends with the script position, `(line N, col C)`,
+  instead of the interpreter's stack trace. An error raised inside `parallel()`, `pipeline()` or
+  another global now points at the script line that called it.
+- The plugin warms the interpreter up once when it starts, so later runs stay fast in a long-lived
+  opencode process.
+- **Breaking: the desktop app part needs opencode 2.6.** opencode 2.6 replaced the Electron desktop
+  app with a native one that runs GUI plugins as Psychoscript `plugin.toml` folders and ignores the old
+  `.cjs` bundle. The companion (composer pill, tree panel, `/wf`, finish notice) is now such a plugin:
+  `./gui-experimental` points at `dist/gui/plugin.toml` (plugin contract 1.21, capability
+  `server-write`). On opencode 2.5 and earlier the desktop app shows none of it; the server and TUI
+  parts still support `>=2.4.0 <3`. As before, when the panel could not reach the server plugin
+  (it was still loading), switching tab or session tries again. The 2.6 port is tested against a
+  fake host, including the desktop app's own event shape, and was checked live in desktop 2.6.5 on
+  macOS (not the finish notice).
+- The desktop app asks you to trust the plugin's GUI part (its capabilities) once per release, and loads
+  it only from its own local server.
+- A run's finish notice is a system notification while the app's window is not in front, and a toast
+  in the window in front.
+- Updated the build and test environment to opencode 2.6.4 and OpenTUI 0.9.18; the GUI build no
+  longer uses Vite. `npm run typecheck` checks the desktop part as its own program, and a unit test
+  holds it to the plugin contract its manifest declares (1.21, opencode 2.6.0), which typechecking
+  against the newer installed types cannot do.
+- The canary opens one rolling issue for failing opencode releases, and fails when opencode refuses
+  the desktop part (a `legacy Electron .cjs GUI bundle` or `./gui-experimental` warning in its logs).
+  The weekly live e2e workflow now builds the package first, so its desktop part check runs there
+  too (it is skipped without `dist/gui/`).
+
+### Fixed
+
+- Relaunching an unedited script with `resumeFromRunId` now reuses every completed agent, also when
+  the agents of `pipeline()` items or `parallel()` tasks finished out of order. Before, those later
+  stages started in another order on the relaunch, so completed agents ran again (Claude Code fixed
+  the same bug in v2.1.305). Cached results now come back to the script in the order the earlier
+  run finished them. The journal format is unchanged, so earlier runs resume the same way.
+- An `agentType` agent whose opencode definition sets a `model` now runs on that model, as Claude
+  Code subagents do. The order is the script's `model`, then the agent's own model, then the parent
+  session's model. Before, children always got the parent's model. `effort` applies to whichever
+  model wins.
+- On opencode 2.6+, an agent whose child session is deleted while it runs now fails with
+  `agent session <id> was deleted while the agent ran` and is not retried. Before, it failed with
+  a generic error that `retries` could repeat.
+
+### Security
+
+- Workflow agents can no longer use opencode 2.6's cross-session tools (`opencode.session.create`
+  and `opencode.session.prompt`). Children are top-level sessions, so opencode's subagent depth
+  limit never stopped them, and they could prompt the orchestrator's session or start sessions
+  outside the workflow. The `subagent` tool is unchanged. The rules have no effect on older hosts.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
@@ -348,7 +426,8 @@ Compared with Claude Code (details and status per item in `docs/PARITY.md`):
   `opencode serve`. After a hard crash, suspended child sessions and `wf-<runId>-<i>` worktrees are
   not cleaned up automatically.
 
-[Unreleased]: https://github.com/rphang/opencode-workflows/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/rphang/opencode-workflows/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/rphang/opencode-workflows/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/rphang/opencode-workflows/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/rphang/opencode-workflows/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/rphang/opencode-workflows/compare/v0.3.0...v0.3.1

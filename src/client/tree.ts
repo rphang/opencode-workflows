@@ -7,7 +7,7 @@
 // are replayed over its (possibly older) result. src/client/sync.ts drives this against the RPC; a view
 // renders rowsFor(...) and dispatches keys through actionFor(...).
 
-import { formatCost, formatDuration, formatTokens } from "../plugin/format.ts"
+import { formatCost, formatDuration, formatTokens } from "../plugin/units.ts"
 import type { AgentView, FinishedEvent, PhaseView, RunView } from "../plugin/live.ts"
 
 /** Which runs the tree shows: one Location, and one session's runs (null = every run there). */
@@ -74,17 +74,30 @@ export function acceptRun(
   return f.sessionID === null || r.parentSessionID === f.sessionID
 }
 
+// Fields are declared (`declare`) and set in the constructor: the desktop companion's bundle must parse
+// as ES2021 (no class fields; tests/unit/install-docs.test.ts checks it), and TypeScript would emit a
+// bare field for an undeclared one.
+
 /** Runs and agents as the client knows them, merged from list/status results and delta events. */
 export class TreeStore {
-  readonly runs = new Map<string, RunView>()
-  readonly agents = new Map<string, Map<number, AgentView>>()
-  seq = 0
+  declare readonly runs: Map<string, RunView>
+  declare readonly agents: Map<string, Map<number, AgentView>>
+  declare seq: number
   /** Epoch of the server instance `seq` belongs to (null until known). */
-  epoch: string | null = null
+  declare epoch: string | null
   /** Runs already known as finished (their `finished` event must not notify again). */
-  private readonly finishedSeen = new Set<string>()
+  declare private readonly finishedSeen: Set<string>
   /** Events received while a `list` call is in flight (null when no sync is running). */
-  private buffered: Buffered[] | null = null
+  declare private buffered: Buffered[] | null
+
+  constructor() {
+    this.runs = new Map()
+    this.agents = new Map()
+    this.seq = 0
+    this.epoch = null
+    this.finishedSeen = new Set()
+    this.buffered = null
+  }
 
   /** A `list` call starts: events from now on are replayed over its result (see replace). */
   beginSync(): void {

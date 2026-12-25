@@ -89,7 +89,7 @@ export interface HostOptions {
   store: RunStore
   registryOptions?: RegistryOptions
   /** Builds the AgentRunner for one run. */
-  createRunner: (input: { parentSessionID: string; parentAgent?: string; runId: string }) => AgentRunner
+  createRunner: (input: { parentSessionID: string; parentAgent?: string; runId: string; workflowName?: string }) => AgentRunner
   /** Delivers a synthetic message to a session (ctx.session.synthetic). */
   notify: (input: NotifyInput) => Promise<unknown>
   /** Called after a workflow is saved, so /<name> commands refresh (ctx.command.reload). */
@@ -357,7 +357,7 @@ export class WorkflowHost {
         meta: parsed.meta,
         body: parsed.body,
         args: input.args,
-        runner: this.opts.createRunner({ parentSessionID: sessionID, parentAgent: caller.agent, runId }),
+        runner: this.opts.createRunner({ parentSessionID: sessionID, parentAgent: caller.agent, runId, workflowName: parsed.meta.name }),
         store,
         resume,
         budgetTotal,

@@ -113,7 +113,8 @@ workflow result).
   - \`agentType\`: run as a specific opencode subagent (agent id) instead of the parent's own agent;
     composes with \`schema\`. Primary agents (e.g. \`build\`, \`plan\`), unknown ids and agents the
     session's \`subagent\` permission denies make that \`agent()\` call fail (null). The child keeps the
-    parent agent's deny/ask rules, so e.g. Plan mode's edit ban still applies.
+    parent agent's deny/ask rules, so e.g. Plan mode's edit ban still applies. An agent whose definition
+    sets a model runs on it unless \`model\` is given.
   - \`retries\`: 0 to 5. An agent that dies on a terminal API error runs again in a new session, up to
     this many more times, with a growing pause between attempts; it resolves to the first success, else
     null. Only retry work that is safe to repeat. An earlier attempt may already have made changes.
@@ -152,7 +153,7 @@ outside the project) is denied, so put everything they need in the prompt.
   (1..256) overrides. Excess calls queue — passing 100 items to \`pipeline()\` is fine.
 - At most 4096 items per \`parallel()\`/\`pipeline()\` call; a longer list is an explicit error. Split it.
 - 1000 agents total per run; the 1001st \`agent()\` throws (a runaway-loop backstop).
-- A run scheduling more than 25 agents gets a large-workflow warning (advisory only).
+- A run scheduling more than 25 agents, or projected past 1.5M tokens, gets a large-workflow warning (advisory only).
 - No per-agent timeout by default (as in Claude Code). \`OPENCODE_WORKFLOW_AGENT_TIMEOUT_MS\` sets one; an
   agent that exceeds it fails and its \`agent()\` returns \`null\`.
 
@@ -182,8 +183,9 @@ Each run has a \`runId\` and a transcript directory holding \`script.js\` and \`
 per finished agent with its actual return value). To continue after a stop, a failure or a script
 edit, relaunch with \`{scriptPath, resumeFromRunId}\`. The run is replayed in agent START order: the
 longest unchanged prefix of completed \`agent()\` calls (same prompt and options) returns cached
-results instantly; the first changed, failed or unfinished call and EVERY call after it runs live.
-Same script + same args → 100% cache hit. Resuming an unknown run fails with \`nothing to resume\`.
+results without running them, in the order the earlier run finished them (so \`pipeline()\` and
+\`parallel()\` stages start in the same order again); the first changed, failed or unfinished call and
+EVERY call started after it runs live. Same script + same args → 100% cache hit. Resuming an unknown run fails with \`nothing to resume\`.
 Only resume or relaunch when the user asks for it.
 
 **Per-agent outputs.** Before diagnosing an empty or unexpected result, check what each agent returned — do
@@ -194,7 +196,7 @@ footer for the next page); \`agent: "3"\` (or \`"#3"\`, or an exact label) gives
 return value, 50,000 characters per page. It is for a finished run, not a progress check: while the run is
 going it only repeats the status note. On disk the same data is in the transcript directory:
 \`journal.jsonl\` has one \`{type:"result", index, status, value | error}\` line per finished agent in
-completion order (a resumed run journals its cached agents again; the last line for an index wins), and
+completion order (a resumed run journals its cached agents again, in the order it hands them back; the last line for an index wins), and
 \`agents/<i>.json\` holds each agent's full record (prompt, result, error, usage, child session id). Prefer the
 action over reading those files: the directory is outside the project, so every read needs the user's
 \`external_directory\` approval (a headless \`opencode serve\` turn can block on that ask), and the read tool

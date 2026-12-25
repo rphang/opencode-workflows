@@ -1,10 +1,79 @@
 # opencode plugin API: verified facts for the workflow runner
 
-The sections after the first were observed live on opencode **2.0.15** (`npx opencode2 run --standalone`) using
+The sections after the `Changes in …` ones were observed live on opencode **2.0.15** (`npx opencode2 run --standalone`) using
 the throwaway plugins in `tests/e2e/spikes/` (`explore.js`, `runner-live.ts`), unless it is marked
 *(source)*, which means it was read from the v2 branch of `anomalyco/opencode` (`packages/core/src`).
-The fake in `tests/helpers/fake-opencode-ctx.ts` mirrors these shapes. The first section lists what
-changed in **2.3.0** (the current pin).
+The fake in `tests/helpers/fake-opencode-ctx.ts` mirrors these shapes. The first sections list what
+changed in later releases (the current pin is **2.6.4**).
+
+## Changes in 2.6.x (2.6.4) *(release notes, plugin types and a live `serve` probe; desktop app not run)*
+
+Read from the 2.6.0–2.6.4 release notes and the `@opencode/plugin` / `@opencode/client` 2.6.4 types.
+The plugin's unit and parity suites pass against 2.6.4; the `GET` probes below were run against
+`opencode serve` 2.6.4 in a sandbox (no model calls).
+
+- **Desktop app and GUI plugins (breaking).** The desktop app left Electron/SolidJS for a native app
+  (Rune). GUI plugins are now Psychoscript plugin folders: the `./gui-experimental` export names a
+  `plugin.toml` (`id`, `name`, `version`, `contract`, `entry`, `capabilities`, …; schema in
+  `@opencode/plugin/gui-experimental/plugin.schema.json`) whose `entry` is plain CommonJS JavaScript
+  run in the app's script VM: ES2021, `require("@opencode/plugin")` and `require("@opencode/ui")`
+  only, `task`/`setTimeout`/`setInterval`/`console`, no `Buffer`, `process` or class fields.
+  `plugin.defineWindow(ctx => …)` registers contributions (`AddComposerPill`, `AddPanel`,
+  `AddCommand`, …) and reads services with `ctx.GetService(name)` (`Server.RpcAsync`,
+  `Server.OnEvent`, `Server.Resource`, `Tabs`, `Layout`, `Dialog`, `Toast`, `Notifications`, `I18n`).
+  Contract 1.21 is 2.6.0–2.6.3, 1.22 is 2.6.4 (`ui.tree`, `ui.progressBar`, `allServers`, the
+  `server-rpc` capability, `Sessions.SetOwner`, `session.row`/`composer.add` menus are 1.22-only).
+- **`Host.resolve(...).gui` is a union:** `{format: "psychoscript", manifest}` or
+  `{format: "legacy-cjs", file}`, plus `guiError?` when the export exists but cannot be used. The
+  server loads only the first; a `.cjs`/`.js` entry logs `legacy Electron .cjs GUI bundle is no
+  longer supported; migrate to Psychoscript plugin.toml`, a missing or non-manifest export
+  `ignoring invalid ./gui-experimental export`, a bad manifest `ignoring invalid or escaped …` /
+  `ignoring unreadable ./gui-experimental plugin.toml manifest`. These are warnings: the server and
+  TUI parts keep loading, so the canary scans the logs for them.
+- **`GET /api/plugin/gui?id=<id>`** (probed) answers `{data: {directory, manifest, revision,
+  options}}` with local paths (no more `code`), so the app loads GUI plugins only from its own local
+  sidecar; an unknown id is a 404 `PluginNotFoundError`. `GET /api/plugin` lists
+  `features: {server, tui, gui}`. The app asks the user to trust a package plugin's capabilities,
+  keyed by a SHA-256 of its files, so every release asks again.
+- **Plugin RPC over HTTP** (probed): `POST /api/rpc/<id>/<method>?location[directory]=…` with
+  `{input}` answers `{output}`; an unknown plugin is a 400 `{_tag: "RpcError", type:
+  "rpc.unavailable"}`, bad input a 400 `rpc.invalid_input`. The event stream (`GET /api/event`)
+  sends `{id, type, location?, data}` envelopes; the GUI's `Server.OnEvent` hands the plugin the
+  payload, and the companion also accepts the envelope.
+- **`experimental.step` session hook** (#70824): runs before each model step (and after a compaction
+  inside one) with `{sessionID, first, messages}`; messages pushed there are recorded before the step
+  as user messages without going through the inbox (they never wake the session or count as a
+  prompt). A candidate for steering delivery; the plugin does not use it yet.
+- **`SessionNotFoundError`** (#70874): Promise plugins now get the public
+  `{_tag: "SessionNotFoundError", sessionID, message}` (`isSessionNotFoundError` in `@opencode/client`)
+  instead of the internal `Session.NotFoundError`; `context.signal` is forwarded to Promise tools.
+- **Cross-session tools and subagent depth** (#70264, #71503): default subagent nesting is 2 (the
+  `general` agent may spawn subagents), and `opencode.session.create` / `opencode.session.prompt`
+  are on by default in local sessions, so a model (a workflow agent included) can create and message
+  other sessions unless permissions deny those tools. The plugin denies both tools in every workflow
+  child (X33; see "Namespaced tools and their permission key").
+- **TUI.** OpenTUI 0.9.18 (`@opentui/solid` drops `TextareaProps.onKeyPress`); `dist/tui.js` needs no
+  change.
+
+## psychoscript per opencode release *(source)*
+
+opencode pulls psychoscript in through `@opencode/codemode` (`packages/codemode/package.json` at each
+tag). The plugin runs its own instance, pinned to the version of the newest opencode line it targets.
+
+| opencode | psychoscript |
+|---|---|
+| 2.4.0, 2.4.1 | 0.2.1 |
+| 2.4.2, 2.4.3 | 0.3.0 |
+| 2.5.0 | 0.15.0 |
+| 2.5.1 | 0.16.0 |
+| 2.6.0 to 2.6.4 | 0.20.0 (the plugin's pin) |
+
+From 0.5 on, a failed run's message is Node-style (`Name: msg` plus `at fn (<program>:L:C)` frames, and
+a source excerpt for parse errors) instead of `msg (line L, col C)`; a thrown non-Error reads
+`Uncaught 42` (was `Uncaught: 42`). From 0.20 the VM no longer warms itself up (`Runtime.warmup()`).
+opencode 2.6.x's codemode runs it with `translate: {functions:"drop", promises:"await",
+arrayBuffers:"preserve"}` and an optional `globalObject`; none of that applies to the plugin's own
+instance.
 
 ## Changes in 2.4.x (2.4.3) *(source and executed probes; not re-verified live)*
 
@@ -28,8 +97,8 @@ probe scripts). The plugin's unit and parity suites pass against 2.4.3.
 - **Permission reject batch narrowed** (#64343): rejecting a request rejects the pending requests of
   the same session with the same `source.messageID` (requests without a source all match), no longer
   every pending request of the session.
-- **Code Mode / interpreter.** `@opencode/codemode` now wraps **psychoscript** 0.3.0, a separate
-  package (#64487 and others). codemode runs it with `translate: {functions:"drop", promises:"await"}`:
+- **Code Mode / interpreter.** `@opencode/codemode` now wraps **psychoscript**, a separate
+  package (#64487 and others; 0.2.1 in 2.4.0/2.4.1, 0.3.0 from 2.4.2, see the table below). codemode runs it with `translate: {functions:"drop", promises:"await"}`:
   a function inside a host-call argument is silently dropped and a promise argument is awaited
   (both were errors before). psychoscript's own default is `"error"`, and its root entry imports no
   `effect`. The plugin therefore runs scripts on psychoscript directly (see AGENTS.md). Newly
@@ -84,7 +153,9 @@ generic message). The idle hook, freeform input and background-subagent waits we
   mutually exclusive (a child is forced into its parent's location), and every `parentID` child
   posts a `<subagent>` report with its last reply into the parent's inbox (steer) after **every**
   completed round and wakes the parent (#63209; the opt-out was removed in #63413). The runner
-  therefore keeps creating root sessions (and P63 stays). Upstream's own `subagent` tool is now
+  therefore keeps creating root sessions (and P63 stays), archived with `session.update({archived: true})`
+  (2.5+) as they start: prompting does not unarchive one, and the desktop app closes the open tab of a
+  session when it is archived, so not at the end (X34). Upstream's own `subagent` tool is now
   always background (#63391): the call returns at once with the child's sessionID, the caller's
   turn may end, and the job's `<subagent>` report wakes the caller later
   (`core/tool/plugin/subagent.ts`). `session.wait()` is `awaitIdle` over executions only
@@ -135,7 +206,7 @@ generic message). The idle hook, freeform input and background-subagent waits we
   footer `actions` (#53009); a `sidebar.content` slot `{sessionID}`; a slot rendering a bare string
   throws. OpenTUI 0.8 still JSX-compiles only files outside `node_modules`, so `dist/tui.js` stays
   precompiled. GUI (desktop/web app) plugins are new and experimental (`./gui-experimental` export).
-- **GUI entry resolution:** `Host.resolve(...).gui` is the package's `./gui-experimental` export (or
+- **GUI entry resolution (2.3–2.5; replaced in 2.6, see above):** `Host.resolve(...).gui` is the package's `./gui-experimental` export (or
   `gui-experimental.cjs`/`.js` at the root of a directory without `exports`), and only a `.cjs`/`.js`
   file counts: the app evaluates it as CommonJS text (`new Function("require", "module", "exports",
   code)`) in each window and in its main process (window-only modules such as `solid-js` are inert
@@ -159,7 +230,8 @@ generic message). The idle hook, freeform input and background-subagent waits we
   ```
   - `model` is `{providerID, id, variant?}`. If you omit it, the child does **not** inherit the
     parent's model. It gets opencode's default (a free `opencode/*` model), and `get()` shows no
-    `model` field. So the runner always passes the parent's model explicitly (P25).
+    `model` field. So the runner always passes a model explicitly: `opts.model`, else the `agentType`
+    agent's own `model` (`agent.get` → `Agent.Info.model`), else the parent's model (P25, P27).
   - A `variant` is stored as given, e.g. `{…, "variant":"high"}`. When no variant is given, opencode
     fills in `"default"`.
   - The plugin `create` has no `parentID` *(source: plugin/host.ts)*. The default `location` is the
@@ -349,6 +421,17 @@ installed from a local registry into an isolated sandbox (design: `docs/design/s
   approvals *(source: permission.ts `evaluateInput`)*. Both the permission service and the hook
   registry are **per location**, so only the plugin instance loaded for the child's location sees
   its evaluations, and `ctx.permission.list({sessionID})` only lists requests in that location.
+- **Namespaced tools and their permission key (2.6.4)** *(source)*. A tool registered with
+  `options.namespace` gets the id `<namespace with "." → "_">_<name>` (`tool/runtime.ts`
+  `effectiveName`). A request's tool list is built from the agent rules followed by the session's
+  `permissions` (`session/context.ts`), and a tool is dropped when its key
+  (`options.permission ?? id`) is denied for every resource (`tool.ts` `snapshot`; Code Mode's
+  `check` filters the same way). The 2.6 cross-session tools (`tool/plugin/cross-session.ts`,
+  namespace `opencode.session`, only when `environment.local`) are therefore keyed
+  `opencode_session_create` and `opencode_session_prompt`, and do no permission check of their own.
+  Their only guard is the subagent depth limit (`session/subagent-depth.ts`), which returns at once
+  for a session without `parentID`, so it never applies to plugin children. The runner denies both
+  keys in every child (X33).
 
 ## Plugin lifetime *(source)*
 

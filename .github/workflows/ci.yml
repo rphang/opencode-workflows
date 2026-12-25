@@ -44,8 +44,9 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
+      # The root program, then the desktop companion's (src/gui/tsconfig.json, the GUI plugin VM's types).
       - name: Typecheck
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       # Unit + parity suites. The live e2e suite is opt-in (costs money) and
       # runs in e2e.yml; its offline harness tests run here.

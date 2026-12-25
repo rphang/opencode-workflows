@@ -45,6 +45,44 @@ describe("P60 no nested launches", () => {
   })
 })
 
+describe("X33 children cannot reach other sessions (opencode 2.6 cross-session tools)", () => {
+  test("X33 opencode_session_create and opencode_session_prompt are denied in every child, after inherited rules", async () => {
+    const p = await h.setup({
+      real: true,
+      fake: {
+        parent: {
+          permissions: [
+            { action: "opencode_session_create", resource: "*", effect: "allow" },
+            { action: "opencode_session_*", resource: "*", effect: "allow" },
+          ],
+        },
+      },
+    })
+    await p.call({ script: script(`return await parallel([() => agent("a"), () => agent("b", { schema: { type: "object" } })])`) })
+    await p.notification(0)
+    expect(p.fake.calls.create.length).toBe(2)
+    for (const c of p.fake.calls.create) {
+      for (const action of ["opencode_session_create", "opencode_session_prompt"]) {
+        expect(evaluatePermission(action, "*", c.permissions)).toBe("deny")
+        expect(c.permissions).toContainEqual({ action, resource: "*", effect: "deny" })
+      }
+      const allowAt = c.permissions.findLastIndex((r: any) => r.action.startsWith("opencode_session") && r.effect === "allow")
+      const denyAt = c.permissions.findIndex((r: any) => r.action.startsWith("opencode_session") && r.effect === "deny")
+      expect(denyAt).toBeGreaterThan(allowAt)
+    }
+  })
+
+  test("X33 the normal subagent tool and other tools stay as the parent's rules leave them", async () => {
+    const p = await h.setup({ real: true })
+    await p.call({ script: script(`return await agent("a")`) })
+    await p.notification(0)
+    const perms = p.fake.calls.create[0].permissions as any[]
+    expect(evaluatePermission("subagent", "explore", perms)).toBe("ask") // no rule: the agent's own rules decide
+    expect(perms.some((r) => r.action === "subagent" || r.action === "*")).toBe(false)
+    expect(evaluatePermission("opencode_session_search", "*", perms)).toBe("ask")
+  })
+})
+
 describe("P61 inherited permissions", () => {
   test("P61 DEGRADED: child sessions get the parent's permission rules copied at create time", async () => {
     const parentRules = [
@@ -63,7 +101,11 @@ describe("P61 inherited permissions", () => {
     await p.call({ script: script(`return await agent("a")`) })
     await p.notification(0)
     const perms = p.fake.calls.create[0].permissions as any[]
-    expect(perms.every((r) => ["workflow", "workflow_control", "workflow_submit", "question"].includes(r.action))).toBe(true)
+    expect(
+      perms.every((r) =>
+        ["workflow", "workflow_control", "workflow_submit", "question", "opencode_session_create", "opencode_session_prompt"].includes(r.action),
+      ),
+    ).toBe(true)
   })
 })
 
@@ -126,13 +168,13 @@ describe("P63 workflow agents never wait on a prompt nobody sees", () => {
 })
 
 describe("P62 tagged child sessions", () => {
-  test("P62 child sessions carry a `[wf:<runId>]` title prefix and {workflowRunId, workflowAgentIndex, parentSessionID, workflowPhase} metadata", async () => {
+  test("P62 child sessions carry a `wf <workflow> #<index> · <label>` title and {workflowRunId, workflowAgentIndex, parentSessionID, workflowPhase} metadata", async () => {
     const p = await h.setup({ real: true })
     const out = await p.call({ script: script(`phase("Scan"); await agent("first task"); return await agent("second task", { label: "two" })`) })
     await p.notification(0)
     const [a, b] = p.fake.calls.create
-    expect(a.title).toBe(`[wf:${out.runId}] first task`)
-    expect(b.title).toBe(`[wf:${out.runId}] two`)
+    expect(a.title).toBe("wf t-wf #0 · first task")
+    expect(b.title).toBe("wf t-wf #1 · two")
     expect(a.metadata).toEqual({ workflowRunId: out.runId, workflowAgentIndex: 0, parentSessionID: p.fake.parentID, workflowPhase: "Scan" })
     expect(b.metadata.workflowAgentIndex).toBe(1)
   })
@@ -145,6 +187,46 @@ describe("P62 tagged child sessions", () => {
     const child = p.fake.children()[0]!.info.id
     expect((await h.store.readAgentRecord(out.runId!, 0))?.sessionID).toBe(child)
     expect(await p.control({ action: "status", runId: out.runId })).toContain(child)
+  })
+})
+
+describe("X34 workflow agents stay out of the session lists", () => {
+  test("X34 each child is archived right after it is created, before its first prompt and before the tree can open it", async () => {
+    const order: string[] = []
+    const p = await h.setup({
+      real: true,
+      fake: {
+        respond: ({ session }) => {
+          order.push(session.info.time.archived ? "archived" : "listed")
+          return { text: "ok" }
+        },
+      },
+    })
+    await p.call({ script: script(`return await parallel([() => agent("a"), () => agent("b")])`) })
+    await p.notification(0)
+    expect(order).toEqual(["archived", "archived"])
+    const ids = p.fake.children().map((c: any) => c.info.id)
+    expect(p.fake.calls.update.filter((u: any) => u.archived === true).map((u: any) => u.sessionID).sort()).toEqual([...ids].sort())
+  })
+
+  test("X34 env OPENCODE_WORKFLOW_ARCHIVE_AGENTS=0 or option archiveAgents: false keeps them listed", async () => {
+    for (const o of [{ env: { OPENCODE_WORKFLOW_ARCHIVE_AGENTS: "0" } }, { options: { archiveAgents: false } }] as any[]) {
+      const p = await h.setup({ real: true, ...o })
+      await p.call({ script: script(`return await agent("a")`) })
+      await p.notification(0)
+      expect(p.fake.calls.update.some((u: any) => "archived" in u)).toBe(false)
+    }
+  })
+
+  test("X34 a failed archive does not fail the agent", async () => {
+    const p = await h.setup({ real: true })
+    const update = p.fake.ctx.session.update
+    p.fake.ctx.session.update = async (input: any) => {
+      if ("archived" in input) throw new Error("no archive")
+      return update(input)
+    }
+    await p.call({ script: script(`return await agent("a")`) })
+    expect(p.resultOf(await p.notification(0))).toBe("ok")
   })
 })
 
@@ -164,8 +246,12 @@ describe("P61 agent inheritance and agentType restrictions", () => {
     await p.call({ script: script(`return await agent("a")`) })
     await p.notification(0)
     expect(p.fake.calls.create[0].agent).toBe("build")
-    // Only the plugin's own denies (P60 workflow tools, P63 question): nothing copied from the agent.
-    expect(p.fake.calls.create[0].permissions.every((r: any) => r.action.startsWith("workflow") || r.action === "question")).toBe(true)
+    // Only the plugin's own denies (P60 workflow tools, P63 question, X33 cross-session tools): nothing copied from the agent.
+    expect(
+      p.fake.calls.create[0].permissions.every(
+        (r: any) => r.action.startsWith("workflow") || r.action === "question" || r.action.startsWith("opencode_session_"),
+      ),
+    ).toBe(true)
   })
 
   test("P61 agentType naming a primary-mode agent is refused (agent() returns null, no child session)", async () => {
